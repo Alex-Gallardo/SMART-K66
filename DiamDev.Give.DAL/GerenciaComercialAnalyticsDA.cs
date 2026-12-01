@@ -10,15 +10,24 @@ namespace DiamDev.Give.DAL
     {
         private static readonly string[] AnalyticsVistas = { "general", "agentes", "clientes", "productos", "producto-agente", "tendencia", "conteos", "clientes-ranking" };
 
-        public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, bool origen = false)
+
+        public DataTable AnalyticsFamiliasPtBolik()
+        {
+            string schema = Schema("BOLIK");
+            return HanaHelper.EjecutarConsulta("SELECT G.\"ItmsGrpCod\" AS \"code\", G.\"ItmsGrpNam\" AS \"name\" FROM " + schema + ".\"OITB\" G WHERE UPPER(G.\"ItmsGrpNam\") LIKE 'PT%' AND EXISTS (SELECT 1 FROM " + schema + ".\"OITM\" I WHERE I.\"ItmsGrpCod\"=G.\"ItmsGrpCod\") ORDER BY G.\"ItmsGrpNam\"");
+        }
+
+        public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, bool origen = false, IList<int> familias = null)
         {
             if (!AnalyticsVistas.Contains(vista)) throw new ArgumentException("Vista inválida.");
+            if (familias != null && (f.Empresa != "BOLIK" || familias.Count == 0 || familias.Count > 100 || familias.Any(c => c < 0))) throw new ArgumentException("Seleccione familias válidas de BOLIK.");
+            string filtroFamilias = familias == null ? "" : " AND I.\"ItmsGrpCod\" IN (" + string.Join(",", familias.Select(c => "?")) + ")";
             var movimientos = new List<string>();
             foreach (string empresa in SeleccionarEmpresas(f.Empresa))
             foreach (bool credito in new[] { false, true })
             {
                 string s = Schema(empresa), h = credito ? "ORIN" : "OINV", l = credito ? "RIN1" : "INV1", signo = credito ? "-1" : "1";
-                movimientos.Add("SELECT '" + empresa + "' AS \"company\", TO_NVARCHAR(COALESCE(H.\"SlpCode\",-1)) AS \"agentCode\", '" + empresa + "|' || TO_NVARCHAR(COALESCE(H.\"SlpCode\",-1)) AS \"agentKey\", COALESCE(S.\"SlpName\",'Sin agente') AS \"agent\", H.\"CardCode\" AS \"clientCode\", H.\"CardName\" AS \"clientName\", L.\"ItemCode\" AS \"code\", COALESCE(I.\"ItemName\",L.\"Dscription\") AS \"name\", COALESCE(NULLIF(TRIM(L.\"unitMsr\"),''),'Sin unidad') AS \"unit\", CASE WHEN H.\"CardCode\" LIKE 'CL%' THEN 'LOCAL' ELSE 'EXPORTACION' END AS \"type\", H.\"DocDate\" AS \"date\", " + signo + "*CASE WHEN P.\"Currency\"='USD' THEN L.\"TotalFrgn\" ELSE L.\"LineTotal\" END AS \"amount\", " + signo + "*L.\"Quantity\" AS \"qty\" FROM " + s + ".\"" + h + "\" H JOIN " + s + ".\"" + l + "\" L ON H.\"DocEntry\"=L.\"DocEntry\" LEFT JOIN " + s + ".\"OSLP\" S ON H.\"SlpCode\"=S.\"SlpCode\" LEFT JOIN " + s + ".\"OITM\" I ON L.\"ItemCode\"=I.\"ItemCode\" CROSS JOIN P WHERE H.\"CANCELED\"='N' AND H.\"DocType\"='I' AND COALESCE(L.\"ItemCode\",'')<>'' AND (H.\"DocDate\" BETWEEN P.\"From\" AND P.\"To\" OR H.\"DocDate\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\") AND CASE WHEN H.\"DocCur\" IN ('Q','QTZ','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END=P.\"Currency\"" + (origen ? " AND H.\"CardCode\"<>'CL0149' AND COALESCE(S.\"SlpName\",'') NOT IN ('OTROS','EMPLEADOS')" : ""));
+                movimientos.Add("SELECT '" + empresa + "' AS \"company\", TO_NVARCHAR(COALESCE(H.\"SlpCode\",-1)) AS \"agentCode\", '" + empresa + "|' || TO_NVARCHAR(COALESCE(H.\"SlpCode\",-1)) AS \"agentKey\", COALESCE(S.\"SlpName\",'Sin agente') AS \"agent\", H.\"CardCode\" AS \"clientCode\", H.\"CardName\" AS \"clientName\", L.\"ItemCode\" AS \"code\", COALESCE(I.\"ItemName\",L.\"Dscription\") AS \"name\", COALESCE(NULLIF(TRIM(L.\"unitMsr\"),''),'Sin unidad') AS \"unit\", CASE WHEN H.\"CardCode\" LIKE 'CL%' THEN 'LOCAL' ELSE 'EXPORTACION' END AS \"type\", H.\"DocDate\" AS \"date\", " + signo + "*CASE WHEN P.\"Currency\"='USD' THEN L.\"TotalFrgn\" ELSE L.\"LineTotal\" END AS \"amount\", " + signo + "*L.\"Quantity\" AS \"qty\" FROM " + s + ".\"" + h + "\" H JOIN " + s + ".\"" + l + "\" L ON H.\"DocEntry\"=L.\"DocEntry\" LEFT JOIN " + s + ".\"OSLP\" S ON H.\"SlpCode\"=S.\"SlpCode\" LEFT JOIN " + s + ".\"OITM\" I ON L.\"ItemCode\"=I.\"ItemCode\" CROSS JOIN P WHERE H.\"CANCELED\"='N' AND H.\"DocType\"='I' AND COALESCE(L.\"ItemCode\",'')<>'' AND (H.\"DocDate\" BETWEEN P.\"From\" AND P.\"To\" OR H.\"DocDate\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\") AND CASE WHEN H.\"DocCur\" IN ('Q','QTZ','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END=P.\"Currency\"" + (origen ? " AND H.\"CardCode\"<>'CL0149' AND COALESCE(S.\"SlpName\",'') NOT IN ('OTROS','EMPLEADOS')" : "") + filtroFamilias);
             }
             string cte = "WITH P AS (SELECT CAST(? AS DATE) AS \"From\", CAST(? AS DATE) AS \"To\", CAST(? AS DATE) AS \"BeforeFrom\", CAST(? AS DATE) AS \"BeforeTo\", CAST(? AS NVARCHAR(3)) AS \"Currency\" FROM DUMMY), M AS (" + string.Join(" UNION ALL ", movimientos) + "), V AS (SELECT M.*, CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"amount\" ELSE 0 END AS \"current\", CASE WHEN M.\"date\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\" THEN M.\"amount\" ELSE 0 END AS \"previous\", CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"qty\" ELSE 0 END AS \"qtyCurrent\", CASE WHEN M.\"date\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\" THEN M.\"qty\" ELSE 0 END AS \"qtyPrevious\", MONTH(CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"date\" ELSE ADD_YEARS(M.\"date\",1) END) AS \"month\", TO_VARCHAR(CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"date\" ELSE ADD_YEARS(M.\"date\",1) END,'YYYY-MM') AS \"monthKey\" FROM M CROSS JOIN P WHERE (?='' OR M.\"agentKey\"=?))";
             string dims;
@@ -38,8 +47,13 @@ namespace DiamDev.Give.DAL
             var ps = new List<OdbcParameter> {
                 new OdbcParameter("from",OdbcType.Date){Value=f.Desde.Date}, new OdbcParameter("to",OdbcType.Date){Value=f.Hasta.Date},
                 new OdbcParameter("beforeFrom",OdbcType.Date){Value=f.Desde.AddYears(-1).Date}, new OdbcParameter("beforeTo",OdbcType.Date){Value=f.Hasta.AddYears(-1).Date},
-                new OdbcParameter("currency",OdbcType.NVarChar){Value=f.Moneda}, new OdbcParameter("agent",OdbcType.NVarChar){Value=agente ?? ""}, new OdbcParameter("agent2",OdbcType.NVarChar){Value=agente ?? ""}
+                new OdbcParameter("currency",OdbcType.NVarChar){Value=f.Moneda}
             };
+            // ODBC usa posiciones: primero fechas/moneda, luego los filtros de cada movimiento y finalmente agente.
+            if (familias != null) foreach (string movimiento in movimientos) foreach (int familia in familias)
+                ps.Add(new OdbcParameter("familia", OdbcType.Int) { Value = familia });
+            ps.Add(new OdbcParameter("agent",OdbcType.NVarChar){Value=agente ?? ""});
+            ps.Add(new OdbcParameter("agent2",OdbcType.NVarChar){Value=agente ?? ""});
             if (vista == "conteos") return HanaHelper.EjecutarConsulta(cte + " " + agregado, ps.ToArray());
             string campoNombre = new[] { "clientes","clientes-ranking","productos","producto-agente" }.Contains(vista) ? "G.\"name\"" : vista == "agentes" ? "G.\"agent\"" : "G.\"company\"";
             string campoCodigo = new[] { "clientes","clientes-ranking","productos","producto-agente" }.Contains(vista) ? "G.\"code\"" : "G.\"company\"";

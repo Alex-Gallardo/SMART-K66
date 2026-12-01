@@ -9,11 +9,12 @@ const number = n => Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2
 const pct = n => (n===null?'N/D':(n>=0?'+':'')+n.toFixed(2)+'%');
 const safe = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const companies=['GRACO','FAES','BOLIK'];
-const state={profileAgent:'',profileSort:'current',profileDesc:true,view:'dashboard',company:'all',currency:'GTQ',origen:false,from:'',to:'',search:'',sort:null,sortDesc:true,page:1,pageSize:15,agent:'',client:'',code:'',product:''};
+const state={profileFamilies:[],detailFamilies:[],profileAgent:'',profileSort:'current',profileDesc:true,view:'dashboard',company:'all',currency:'GTQ',origen:false,from:'',to:'',search:'',sort:null,sortDesc:true,page:1,pageSize:15,agent:'',client:'',code:'',product:''};
 const months=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 
 const liveData={general:[],agentes:[],productos:[],tendencia:[],clientes:[],"producto-agente":[],"agente-tendencia":[]};
 let liveLoaded=false,requestSerial=0,detailSerial=0,profileSerial=0,counts=[],profileCounts=[];
+let familyOptions=null,familyPromise=null,familyGeneration=0,profileReady=false,familyTimer;
 const agentView='agentes',customerView='clientes',productView='productos',productAgentView='producto-agente';
 function filtered(view){return liveData[view]||[];}
 function query(extra={}){return new URLSearchParams({empresa:state.company,desde:state.from,hasta:state.to,moneda:state.currency,origen:String(state.origen),...extra});}
@@ -24,6 +25,7 @@ async function request(kind,params={}){
 }
 function normalize(rows){return (rows||[]).map(r=>({...r,current:Number(r.current||0),previous:Number(r.previous||0),qtyCurrent:Number(r.qtyCurrent||0),qtyPrevious:Number(r.qtyPrevious||0),month:Number(r.month||0)}));}
 async function loadSales(){
+ invalidateProfile();
  const serial=++requestSerial;detailSerial++;profileSerial++;liveLoaded=false;$('#applyBtn').disabled=true;$('#exportBtn').disabled=true;root.setAttribute('aria-busy','true');$('#periodLabel').textContent='Consultando información comercial…';
  try{
  const data=await request('panel');if(serial!==requestSerial)return;
@@ -67,7 +69,7 @@ const info={dashboard:['Resumen comercial','Análisis de ventas por empresa, age
 
 let detailTimer;
 function scheduleDetail(){detailSerial++;clearTimeout(detailTimer);detailTimer=setTimeout(renderDetail,250);}
-function detailParams(){return {vista:state.view,pagina:state.page,tamano:state.pageSize,agente:state.agent,cliente:state.client,codigo:state.code,producto:state.product,buscar:state.search,orden:state.sort||'current',descendente:String(state.sortDesc)};}
+function detailParams(){return {vista:state.view,pagina:state.page,tamano:state.pageSize,agente:state.agent,cliente:state.client,codigo:state.code,producto:state.product,buscar:state.search,orden:state.sort||'current',descendente:String(state.sortDesc),...(state.view==='producto-agente'&&state.detailFamilies.length?{familias:state.detailFamilies.join(',')}:{})};}
 function format(v,kind){if(v==null)return '—';if(kind==='money')return money(v);if(kind==='number'||kind==='integer')return number(v);if(kind==='pct')return pct(Number(v));return safe(v);}
 function populateAdvancedFilters(){
  $('#detailFilters').open=!!(state.agent||state.client||state.code||state.product);
@@ -79,7 +81,7 @@ function populateAdvancedFilters(){
  ['filterAgent','filterClient','filterCode','filterProduct'].forEach(id=>{const input=$('#'+id);input.closest('label').hidden=input.disabled;});
  $('#sortField').innerHTML=cols.map(([key,title])=>'<option value="'+key+'">'+safe(title)+'</option>').join('');
  if(!cols.some(c=>c[0]===state.sort))state.sort='current';$('#sortField').value=state.sort;$('#sortDirection').value=state.sortDesc?'desc':'asc';
- $('#filtersHint').textContent='Búsqueda, orden y paginación en servidor. Participación sobre el total de cada empresa y moneda, antes de los filtros de detalle. Las cantidades no se suman entre unidades distintas.';
+ $('#filtersHint').textContent=(state.detailFamilies.length?'Familias PT BOLIK: '+familyDescription(state.detailFamilies)+'. ':'')+'Búsqueda, orden y paginación en servidor. Participación sobre el total de cada empresa y moneda, antes de los filtros de detalle. Las cantidades no se suman entre unidades distintas.';
 }
 async function renderDetail(){const serial=++detailSerial,v=state.view,cols=columns[v]; if(!cols)return;
 $('#detailTitle').textContent='Resultados'; $('#detailTable').setAttribute('aria-busy','true');$('#detailTable').innerHTML='<tbody><tr><td>Consultando…</td></tr></tbody>';
@@ -104,22 +106,63 @@ function renderProfileRank(selector,items,kind){
  const max=Math.max(1,...items.map(r=>r.current));
  $(selector).innerHTML=items.length?items.map((r,i)=>`<div class="gca-profile-rank"><span class="gca-rank-num">${i+1}</span><div class="gca-profile-rank-info"><strong title="${safe(r.name)}">${safe(r.name)}</strong><div class="gca-bar-track"><div class="gca-bar-fill" style="width:${Math.max(0,r.current/max*100)}%"></div></div><small>${kind==='product'?safe(r.code)+' · '+number(r.qtyCurrent)+' '+safe(r.unit||'Sin unidad'):'Cliente '+safe(r.code)}</small></div><b>${shortMoney(r.current)}</b></div>`).join(''):'<p class="gca-subtle">Sin movimientos en este período.</p>';
 }
+function invalidateProfile(){
+ profileSerial++;profileReady=false;$('#profileExport').disabled=true;$('#profileDetails').disabled=true;
+ $('#profileContent').hidden=true;
+}
+function familyDescription(codes){return (familyOptions||[]).filter(r=>codes.includes(String(r.code))).map(r=>r.name+' ('+r.code+')').join('; ');}
+function renderFamilyOptions(){
+ if(!$('#profileFamilyOptions').children.length)$('#profileFamilyOptions').innerHTML=(familyOptions||[]).map(r=>'<label><input type="checkbox" value="'+safe(r.code)+'"> <span>'+safe(r.name)+' <small>('+safe(r.code)+')</small></span></label>').join('');
+ $$('#profileFamilyOptions input').forEach(input=>input.checked=state.profileFamilies.includes(input.value));
+ $('#profileFamilyAll').disabled=false;
+ $('#profileFamilyToggle').textContent=state.profileFamilies.length===(familyOptions||[]).length?'Todas las familias PT ('+state.profileFamilies.length+')':'Familias PT: '+state.profileFamilies.length+' seleccionadas';
+}
+async function ensureProfileFamilies(){
+ $('#profileFamilyWrap').hidden=state.company!=='BOLIK';
+ if(state.company!=='BOLIK')return true;
+ if(familyOptions){renderFamilyOptions();return true;}
+ $('#profileFamilyToggle').disabled=true;$('#profileFamilyAll').disabled=true;$('#profileFamilyRetry').hidden=true;
+ $('#profileFamilyStatus').textContent='Consultando familias PT de BOLIK…';
+ if(!familyPromise){
+   const generation=familyGeneration;
+   familyPromise=request('families').then(data=>{
+     if(generation!==familyGeneration)return false;
+     const rows=data.rows||[];
+     if(!rows.length)throw Error('No hay familias PT con artículos en BOLIK.');
+     if(rows.length>100||rows.some(r=>!/^\d{1,9}$/.test(String(r.code))))throw Error('El catálogo de familias no es válido.');
+     familyOptions=rows;state.profileFamilies=rows.map(r=>String(r.code));return true;
+   }).catch(e=>{
+     if(generation===familyGeneration){$('#profileFamilyStatus').textContent=e.message;$('#profileFamilyRetry').hidden=false;}
+     return false;
+   }).finally(()=>{if(generation===familyGeneration)familyPromise=null;});
+ }
+ const ready=await familyPromise;
+ if(ready&&state.company==='BOLIK'){
+   renderFamilyOptions();$('#profileFamilyToggle').disabled=false;
+   $('#profileFamilyStatus').textContent='Selecciona una o varias familias. Se usa la clasificación actual de artículos SAP en ambos períodos.';
+ }
+ return ready;
+}
 async function renderAgentProfile(){
+ invalidateProfile();
+ const serial=profileSerial,key=state.profileAgent;
  const select=$('#profileAgent');
  select.innerHTML='<option value="">Seleccionar agente</option>'+liveData.agentes.map(r=>'<option value="'+safe(r.agentKey)+'">'+safe(r.agent+' · '+r.company+' · '+r.agentCode)+'</option>').join('');
  if(!liveData.agentes.some(r=>r.agentKey===state.profileAgent))state.profileAgent='';
- select.value=state.profileAgent;$('#profileEmpty').hidden=!!state.profileAgent;$('#profileContent').hidden=true;$('#profileExport').disabled=!state.profileAgent||!liveLoaded;
- if(!state.profileAgent)return;
- const serial=++profileSerial, key=state.profileAgent;try{
- const data=await request('profile',{agente:key});if(serial!==profileSerial||key!==state.profileAgent||state.view!=='perfil-agente')return;
+ select.value=state.profileAgent;$('#profileEmpty').hidden=!!state.profileAgent;
+ if(!liveLoaded){$('#profileFamilyWrap').hidden=true;return;}
+ const ready=await ensureProfileFamilies();
+ if(!ready||serial!==profileSerial||!key||key!==state.profileAgent||state.view!=='perfil-agente')return;
+ try{
+ const data=await request('profile',{agente:key,...(state.company==='BOLIK'?{familias:state.profileFamilies.join(',')}:{})});if(serial!==profileSerial||key!==state.profileAgent||state.view!=='perfil-agente')return;
  liveData['agente-tendencia']=normalize(data.tendencia).map(r=>({...r,agentKey:key}));
  liveData.clientes=normalize(data.clientes);liveData['producto-agente']=normalize(data.productos);profileCounts=data.conteos||[];$('#profileContent').hidden=false;
- const sales=profileItems('agentes');const current=total(sales,'current'),previous=total(sales,'previous');
+ const sales=normalize(data.ventas);const current=total(sales,'current'),previous=total(sales,'previous');
  const clients=profileItems('clientes'),productRows=profileItems('producto-agente');
 
 
  $('#profileName').textContent=(liveData.agentes.find(r=>r.agentKey===state.profileAgent)||{}).agent||state.profileAgent;
- $('#profilePeriod').textContent=`${state.from} al ${state.to} · ${state.company==='all'?'Todas las empresas':state.company}`;
+ $('#profilePeriod').textContent=`${state.from} al ${state.to} · ${state.company==='all'?'Todas las empresas':state.company}${state.company==='BOLIK'?' · Familias PT: '+familyDescription(state.profileFamilies):''}`;
  const metrics=[['▤','Venta actual',money(current),'Período seleccionado'],['▥','Venta anterior',money(previous),'Período comparable'],['↗','Crecimiento',pct(growth({current,previous})),money(current-previous)+' de diferencia'],['♧','Clientes con compras',number(total(profileCounts,'clients')),'Clientes distintos por empresa'],['◇','Productos vendidos',number(total(profileCounts,'products')),'Artículos distintos por empresa']];
  $('#profileKpis').innerHTML=metrics.map(([ico,label,value,sub])=>`<article class="gca-kpi"><div class="gca-kpi-head"><span class="gca-kpi-icon">${metricIcon(ico)}</span>${label}</div><div class="gca-kpi-value">${metricValue(value)}</div><div class="gca-kpi-foot">${sub}</div></article>`).join('');
  renderProfileTrend();
@@ -134,7 +177,8 @@ async function renderAgentProfile(){
  const fields=[['code','Código'],['name','Producto'],['company','Empresa'],['unit','Unidad'],['qtyCurrent','Cantidad'],['previous','Año anterior'],['current','Año actual']];
  $('#profileProductsTable').innerHTML='<thead><tr>'+fields.map(([k,label])=>`<th data-profile-sort="${k}" title="Ordenar por ${label}">${label} ${state.profileSort===k?(state.profileDesc?'↓':'↑'):'↕'}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>`<tr><td>${safe(r.code)}</td><td>${safe(r.name)}</td><td>${safe(r.company)}</td><td>${safe(r.unit)}</td><td class="number">${number(r.qtyCurrent)}</td><td class="number">${money(r.previous)}</td><td class="number">${money(r.current)}</td></tr>`).join('')+'</tbody>';
  $$('#profileProductsTable th[data-profile-sort]').forEach(th=>th.onclick=()=>{const key=th.dataset.profileSort;state.profileDesc=state.profileSort===key?!state.profileDesc:true;state.profileSort=key;renderAgentProfile()});
-}catch(e){if(serial===profileSerial){$('#profileContent').hidden=true;toast(e.message);}}
+ profileReady=true;$('#profileExport').disabled=false;$('#profileDetails').disabled=false;
+}catch(e){if(serial===profileSerial){invalidateProfile();toast(e.message);}}
 }
 function render(){$('#exportBtn').hidden=state.view==='perfil-agente';root.dataset.theme=state.company;$$('.gca-company-tabs button').forEach(b=>b.classList.toggle('selected',b.dataset.company===state.company));$$('.gca-nav-link').forEach(b=>{const active=b.dataset.view===state.view;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false');if(active){const n=b.parentElement,r=b.getBoundingClientRect(),p=n.getBoundingClientRect();if(r.left<p.left)n.scrollLeft-=p.left-r.left;if(r.right>p.right)n.scrollLeft+=r.right-p.right;}});$('#pageTitle').textContent=info[state.view][0];$('#pageSubtitle').textContent=info[state.view][1];$('#dashboardView').classList.toggle('active',state.view==='dashboard');$('#agentProfileView').classList.toggle('active',state.view==='perfil-agente');$('#detailView').classList.toggle('active',state.view!=='dashboard'&&state.view!=='perfil-agente');$('#periodLabel').textContent=`Comparando con ${Number(state.from.slice(0,4))-1}`;if(state.view==='dashboard'){renderKpis();renderTrend();renderCompanyBars();renderDonuts();renderAgents();renderProducts();renderOverview()}else if(state.view==='perfil-agente'){renderAgentProfile()}else{populateAdvancedFilters();renderDetail()}}
 function toast(message){const e=$('#message');e.textContent=message;e.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.hidden=true,5000)}
@@ -142,24 +186,34 @@ function exportExcel(){
  if(!liveLoaded)return toast('Cargue los datos antes de exportar.');
  const params=detailParams();params.vista=state.view;
  if(state.view==='dashboard'){params.agente='';params.buscar='';params.cliente='';params.codigo='';params.producto='';}
- if(state.view==='perfil-agente'){if(!state.profileAgent)return toast('Seleccione un agente.');params.agente=state.profileAgent;params.buscar='';params.cliente='';params.codigo='';params.producto='';}
+ if(state.view==='perfil-agente'){if(!profileReady)return toast('Espere a que se cargue el perfil.');params.agente=state.profileAgent;params.buscar='';params.cliente='';params.codigo='';params.producto='';if(state.company==='BOLIK')params.familias=state.profileFamilies.join(',');}
  window.location.href=root.dataset.excel+'?'+query(params);
 }
-function resetDetailFilters(){state.search='';state.agent='';state.client='';state.code='';state.product='';state.sort='current';state.sortDesc=true;state.page=1;for(const id of ['searchInput','filterClient','filterCode','filterProduct'])$('#'+id).value='';}
-$$('.gca-nav-link[data-view]').forEach(b=>b.addEventListener('click',()=>{detailSerial++;profileSerial++;state.view=b.dataset.view;resetDetailFilters();render()}));$$('.gca-company-tabs button').forEach(b=>b.onclick=()=>{state.company=b.dataset.company;state.page=1;loadSales()});$$('[data-goto]').forEach(b=>b.onclick=()=>{$(`.gca-nav-link[data-view="${b.dataset.goto}"]`).click()});$('#applyBtn').onclick=()=>{const from=$('#startDate').value,to=$('#endDate').value;if(!from||!to||from>to)return toast('Revisá el rango: la fecha inicial debe ser anterior o igual a la final.');state.from=from;state.to=to;state.page=1;loadSales()};$('#searchInput').oninput=e=>{state.search=e.target.value;state.page=1;scheduleDetail()};$('#prevPage').onclick=()=>{state.page--;renderDetail()};$('#nextPage').onclick=()=>{state.page++;renderDetail()};$('#exportBtn').onclick=exportExcel;$('#profileExport').onclick=exportExcel;$('#profileAgent').onchange=e=>{state.profileAgent=e.target.value;renderAgentProfile()};
+function resetDetailFilters(preserveFamilies=false){if(!preserveFamilies)state.detailFamilies=[];state.search='';state.agent='';state.client='';state.code='';state.product='';state.sort='current';state.sortDesc=true;state.page=1;for(const id of ['searchInput','filterClient','filterCode','filterProduct'])$('#'+id).value='';}
+$$('.gca-nav-link[data-view]').forEach(b=>b.addEventListener('click',()=>{detailSerial++;profileSerial++;state.view=b.dataset.view;resetDetailFilters();render()}));$$('.gca-company-tabs button').forEach(b=>b.onclick=()=>{if(state.company!==b.dataset.company){familyGeneration++;familyOptions=null;familyPromise=null;state.profileFamilies=[];state.detailFamilies=[];$('#profileFamilyWrap').hidden=true;$('#profileFamilyOptions').innerHTML='';$('#profileFamilyOptions').hidden=true;$('#profileFamilyToggle').setAttribute('aria-expanded','false');}state.company=b.dataset.company;state.page=1;loadSales()});$$('[data-goto]').forEach(b=>b.onclick=()=>{$(`.gca-nav-link[data-view="${b.dataset.goto}"]`).click()});$('#applyBtn').onclick=()=>{const from=$('#startDate').value,to=$('#endDate').value;if(!from||!to||from>to)return toast('Revisá el rango: la fecha inicial debe ser anterior o igual a la final.');state.from=from;state.to=to;state.page=1;loadSales()};$('#searchInput').oninput=e=>{state.search=e.target.value;state.page=1;scheduleDetail()};$('#prevPage').onclick=()=>{state.page--;renderDetail()};$('#nextPage').onclick=()=>{state.page++;renderDetail()};$('#exportBtn').onclick=exportExcel;$('#profileExport').onclick=exportExcel;$('#profileAgent').onchange=e=>{state.profileAgent=e.target.value;renderAgentProfile()};
 for(const [id,key] of [['filterClient','client'],['filterCode','code'],['filterProduct','product']]){
  $('#'+id).addEventListener('input',e=>{state[key]=e.target.value;state.page=1;scheduleDetail()});
 }
 $('#filterAgent').addEventListener('change',e=>{state.agent=e.target.value;state.page=1;renderDetail()});
 $('#sortField').addEventListener('change',e=>{state.sort=e.target.value;state.page=1;renderDetail()});
 $('#sortDirection').addEventListener('change',e=>{state.sortDesc=e.target.value==='desc';state.page=1;renderDetail()});
-$('#clearFilters').onclick=()=>{resetDetailFilters();populateAdvancedFilters();renderDetail()};
+$('#clearFilters').onclick=()=>{resetDetailFilters(true);populateAdvancedFilters();renderDetail()};
 
 const now=new Date(),date=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 state.from=date(new Date(now.getFullYear(),0,1));state.to=date(now);$('#startDate').value=state.from;$('#endDate').value=state.to;
 $('#currency').onchange=e=>{state.currency=e.target.value;loadSales();};$('#coverage').onchange=e=>{state.origen=e.target.value==='true';loadSales();};
-$('#profileDetails').onclick=()=>{const agent=state.profileAgent;state.view='producto-agente';resetDetailFilters();state.agent=agent;render();};
-$('#printBtn').onclick=()=>{if(!liveLoaded)return toast('Cargue los datos antes de imprimir.');$('#printContext').textContent=(state.company==='all'?'Todas las empresas':state.company)+' · '+state.from+' al '+state.to+' · '+state.currency+' · '+(state.origen?'Cobertura Analytics':'Cobertura completa')+' · Impresión de la vista actual; las tablas muestran su página visible. Excel incluye el detalle filtrado completo.';window.print();};
+$('#profileDetails').onclick=()=>{if(!profileReady)return;const agent=state.profileAgent;state.view='producto-agente';resetDetailFilters();state.agent=agent;state.detailFamilies=state.company==='BOLIK'?[...state.profileFamilies]:[];render();};
+$('#printBtn').onclick=()=>{if(!liveLoaded)return toast('Cargue los datos antes de imprimir.');if(state.view==='perfil-agente'&&!profileReady)return toast('Espere a que se cargue el perfil.');$('#printContext').textContent=(state.company==='all'?'Todas las empresas':state.company)+' · '+state.from+' al '+state.to+' · '+state.currency+' · '+(state.origen?'Cobertura Analytics':'Cobertura completa')+(state.view==='perfil-agente'?' · Agente: '+($('#profileName').textContent||state.profileAgent):'')+((state.view==='perfil-agente'&&state.company==='BOLIK')||state.detailFamilies.length?' · Familias PT: '+familyDescription(state.view==='perfil-agente'?state.profileFamilies:state.detailFamilies):'')+' · Impresión de la vista actual; las tablas muestran su página visible. Excel incluye el detalle filtrado completo.';window.print();};
+$('#profileFamilyToggle').onclick=()=>{const open=$('#profileFamilyOptions').hidden;$('#profileFamilyOptions').hidden=!open;$('#profileFamilyToggle').setAttribute('aria-expanded',String(open));};
+$('#profileFamilyRetry').onclick=()=>renderAgentProfile();
+$('#profileFamilyAll').onclick=()=>{if(!familyOptions||state.company!=='BOLIK')return;state.profileFamilies=familyOptions.map(r=>String(r.code));clearTimeout(familyTimer);renderAgentProfile();};
+$('#profileFamilyOptions').onchange=e=>{
+ const input=e.target;if(input.type!=='checkbox')return;
+ if(!input.checked&&state.profileFamilies.length===1){input.checked=true;toast('Mantén al menos una familia seleccionada.');return;}
+ state.profileFamilies=$$('#profileFamilyOptions input:checked').map(i=>i.value);
+ invalidateProfile();$('#profileFamilyToggle').textContent='Familias PT: '+state.profileFamilies.length+' seleccionadas';
+ clearTimeout(familyTimer);familyTimer=setTimeout(()=>{if(state.company==='BOLIK'&&state.view==='perfil-agente')renderAgentProfile();},150);
+};
 render();loadSales();
 
 })();

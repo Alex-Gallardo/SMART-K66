@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
+using System.Globalization;
 using System.Web.Mvc;
 using DiamDev.Give.DAL;
 using OfficeOpenXml;
@@ -25,6 +26,51 @@ namespace DiamDev.Give.UI.Controllers
         {
             if (valores.Any(v => v != null && v.Length > 100)) throw new ArgumentException("Filtro demasiado largo.");
         }
+        private sealed class AnalyticsFamiliasSeleccionadas
+        {
+            public int[] Codigos { get; set; }
+            public string Descripcion { get; set; }
+        }
+        private static int[] AnalyticsCodigosFamilia(string familias)
+        {
+            if (string.IsNullOrWhiteSpace(familias)) return null;
+            if (familias.Length > 1100) throw new ArgumentException("Selección de familias demasiado larga.");
+            var partes = familias.Split(',');
+            if (partes.Length > 100) throw new ArgumentException("Seleccione hasta 100 familias.");
+            var codigos = new List<int>();
+            foreach (string parte in partes) {
+                int codigo;
+                if (parte.Length == 0 || parte.Length > 9 || parte.Any(c => c < '0' || c > '9') || !int.TryParse(parte, NumberStyles.None, CultureInfo.InvariantCulture, out codigo))
+                    throw new ArgumentException("Código de familia inválido.");
+                codigos.Add(codigo);
+            }
+            return codigos.Distinct().OrderBy(c => c).ToArray();
+        }
+        private AnalyticsFamiliasSeleccionadas AnalyticsSeleccionarFamilias(string empresa, string agente, string familias, bool perfil)
+        {
+            var codigos = AnalyticsCodigosFamilia(familias);
+            if (codigos == null && !(perfil && empresa == "BOLIK")) return null;
+            if (empresa != "BOLIK" || (!string.IsNullOrEmpty(agente) && !agente.StartsWith("BOLIK|", StringComparison.Ordinal)))
+                throw new ArgumentException("Las familias PT corresponden al perfil de BOLIK.");
+            var catalogo = _datos.AnalyticsFamiliasPtBolik().Rows.Cast<DataRow>().ToList();
+            if (catalogo.Count == 0) throw new ArgumentException("No se encontraron familias PT con artículos en BOLIK.");
+            var permitidos = new HashSet<int>(catalogo.Select(r => Convert.ToInt32(r["code"])));
+            if (codigos == null) codigos = permitidos.OrderBy(c => c).ToArray();
+            if (codigos.Length > 100 || codigos.Any(c => !permitidos.Contains(c))) throw new ArgumentException("Seleccione familias PT vigentes de BOLIK.");
+            return new AnalyticsFamiliasSeleccionadas {
+                Codigos = codigos,
+                Descripcion = string.Join("; ", catalogo.Where(r => codigos.Contains(Convert.ToInt32(r["code"]))).Select(r => Convert.ToString(r["name"]) + " (" + Convert.ToString(r["code"]) + ")"))
+            };
+        }
+        [HttpGet]
+        public ActionResult AnalyticsFamilias(string empresa)
+        {
+            Response.Cache.SetNoStore();
+            try {
+                if ((empresa ?? "").Trim().ToUpperInvariant() != "BOLIK") throw new ArgumentException("Seleccione BOLIK para consultar sus familias PT.");
+                return JsonGrande(new { rows = Filas(_datos.AnalyticsFamiliasPtBolik()) });
+            } catch (Exception ex) { return Error(ex); }
+        }
         [HttpGet]
         public ActionResult AnalyticsPanel(string empresa, string desde, string hasta, string moneda, bool origen = false)
         {
@@ -37,31 +83,34 @@ namespace DiamDev.Give.UI.Controllers
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
-        public ActionResult AnalyticsDetalle(string vista, string empresa, string desde, string hasta, string moneda, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, int pagina=1, int tamano=25, bool origen=false)
+        public ActionResult AnalyticsDetalle(string vista, string empresa, string desde, string hasta, string moneda, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, int pagina=1, int tamano=25, bool origen=false, string familias=null)
         {
             Response.Cache.SetNoStore();
             try {
                 AnalyticsTexto(agente,cliente,codigo,producto,orden);
                 if (!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(vista)) throw new ArgumentException("Vista inválida.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,moneda,pagina,Math.Min(100,tamano),buscar);
-                var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen);
+                if (!string.IsNullOrWhiteSpace(familias) && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al detalle de productos del perfil.");
+                var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,false);
+                var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
                 int total=tabla.Rows.Count==0?0:Convert.ToInt32(tabla.Rows[0]["total"]);
                 return JsonGrande(new {rows=Filas(tabla),total,pagina});
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
-        public ActionResult AnalyticsPerfil(string empresa, string desde, string hasta, string moneda, string agente, bool origen=false)
+        public ActionResult AnalyticsPerfil(string empresa, string desde, string hasta, string moneda, string agente, bool origen=false, string familias=null)
         {
             Response.Cache.SetNoStore();
             try {
                 AnalyticsTexto(agente);
                 if (string.IsNullOrWhiteSpace(agente)) throw new ArgumentException("Seleccione un agente.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,10);
-                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,origen:origen)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,origen:origen)), clientes=Filas(_datos.Analytics(f,"clientes-ranking",agente,origen:origen)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,origen:origen)), conteos=Filas(_datos.Analytics(f,"conteos",agente,origen:origen)) });
+                var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,true);
+                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes-ranking",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)) });
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
-        public ActionResult AnalyticsExcel(string vista, string empresa, string desde, string hasta, string moneda, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, bool origen=false)
+        public ActionResult AnalyticsExcel(string vista, string empresa, string desde, string hasta, string moneda, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, bool origen=false, string familias=null)
         {
             Response.Cache.SetNoStore();
             try {
@@ -69,15 +118,18 @@ namespace DiamDev.Give.UI.Controllers
                 var vistas = vista=="dashboard" ? new[] {"general","agentes","clientes","productos","producto-agente"} : vista=="perfil-agente" ? new[] {"agentes","clientes","producto-agente"} : new[] {vista};
                 if (vistas.Any(v=>!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(v))) throw new ArgumentException("Vista inválida.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,MaximoExportacion,buscar);
+                if (!string.IsNullOrWhiteSpace(familias) && vista != "perfil-agente" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al perfil o a su detalle de productos.");
+                var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,vista == "perfil-agente");
                 using(var paquete=new ExcelPackage()) {
                     foreach(string dimension in vistas) {
-                        var tabla=_datos.Analytics(f,dimension,agente,cliente,codigo,producto,orden,descendente,origen);
+                        var tabla=_datos.Analytics(f,dimension,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
                         if(tabla.Rows.Count>0 && Convert.ToInt32(tabla.Rows[0]["total"])>MaximoExportacion) throw new ArgumentException("La exportación supera 10,000 filas por vista. Reduzca el rango o filtre.");
                         var hoja=paquete.Workbook.Worksheets.Add(dimension);
                         var columnas=tabla.Columns.Cast<DataColumn>().Where(c=>!new[] {"rowNumber","total"}.Contains(c.ColumnName)).ToList();
                         hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+moneda;
                         hoja.Cells[2,1].Value=(empresa??"Todas")+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
                         hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
+                        if (vista == "perfil-agente" || seleccion != null) hoja.Cells[4,1].Value=CeldaSegura("Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion));
                         var etiquetas = new Dictionary<string,string> { {"company","Empresa"},{"agent","Agente"},{"agentCode","Código agente SAP"},{"agentKey","Empresa y agente"},{"code","Código"},{"name","Nombre"},{"unit","Unidad"},{"current","Venta actual"},{"previous","Venta anterior"},{"qtyCurrent","Cantidad actual"},{"qtyPrevious","Cantidad anterior"},{"diff","Diferencia"},{"growth","Variación %"},{"participation","Participación empresa %"},{"rank","Ranking"},{"indicator","Indicador"},{"type","Tipo"} };
                         for(int c=0;c<columnas.Count;c++) { string key=columnas[c].ColumnName; hoja.Cells[5,c+1].Value=etiquetas.ContainsKey(key)?etiquetas[key]:key; }
                         for(int r=0;r<tabla.Rows.Count;r++) for(int c=0;c<columnas.Count;c++) {

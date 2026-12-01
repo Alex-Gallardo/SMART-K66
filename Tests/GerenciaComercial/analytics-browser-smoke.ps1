@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 if (-not (Test-Path -LiteralPath $edge)) { throw 'Se requiere Microsoft Edge para la prueba visual.' }
@@ -24,7 +24,19 @@ window.fetch=async function(address){
  let data;
  if(window.emptyNext&&u.pathname.includes('Detalle')){window.emptyNext=false;return {ok:true,redirected:false,json:async()=>({rows:[],total:0})};}
  if(u.pathname.includes('Panel'))data={general:[{company:'FAES',type:'LOCAL',current:150000000.25,previous:100000000.50},{company:'BOLIK',type:'LOCAL',current:40000000,previous:80000000}],agentes:agents,productos:[product],tendencia:trend,conteos:counts,actualizado:'Prueba local'};
- else if(u.pathname.includes('Perfil'))data={ventas:[agents[0]],tendencia:trend,clientes:[product],productos:[product],conteos:counts};
+ else if(u.pathname.includes('Familias')){
+   if(window.familyFailure){window.familyFailure=false;return {ok:false,redirected:false,json:async()=>({error:'Catálogo no disponible'})};}
+   data={rows:window.emptyFamilies?[]:[{code:105,name:'PT Empaques'},{code:106,name:'PT Bolsas <seguras>'}]};
+ }
+ else if(u.pathname.includes('Perfil')){
+   if(u.searchParams.get('empresa')==='BOLIK'){
+     const codes=(u.searchParams.get('familias')||'105,106').split(',');
+     const products=codes.map(code=>({...product,company:'BOLIK',agentKey:'BOLIK|2',code:'P'+code,name:code==='105'?'Empaque':'Bolsa',current:code==='105'?1000:2000,previous:code==='105'?800:1500}));
+     const sales={...agents[1],current:products.reduce((a,r)=>a+r.current,0),previous:products.reduce((a,r)=>a+r.previous,0)};
+     data={ventas:[sales],tendencia:[{...sales,month:1}],clientes:products,productos:products,conteos:[{clients:codes.length+1,products:codes.length+2}]};
+   }else data={ventas:[agents[0]],tendencia:trend,clientes:[product],productos:[product],conteos:counts};
+   if(window.holdProfile){window.holdProfile=false;await new Promise(resolve=>window.releaseProfile=resolve);}
+ }
  else data={rows:[product],total:51};
  return {ok:true,redirected:false,json:async()=>data};
 };
@@ -75,6 +87,50 @@ $smoke = @'
  check(document.querySelector('#profileKpis').textContent.includes('13'),'Perfil con conteos completos');geometry();
  document.querySelector('#profileDetails').click();await wait();
  check(window.calls.at(-1).searchParams.get('agente')==='FAES|1','Explorar productos del agente');
+ check(document.querySelector('#profileFamilyWrap').hidden,'FAES no presenta familias');
+ document.querySelector('[data-company="BOLIK"]').click();await wait();nav('perfil-agente');await wait();
+ select.value='BOLIK|2';select.dispatchEvent(new Event('change'));await wait();
+ check(!document.querySelector('#profileFamilyWrap').hidden,'Familias solo en perfil BOLIK');
+ check(document.querySelectorAll('#profileFamilyOptions input:checked').length===2,'Todas las PT seleccionadas inicialmente');
+ check(!document.querySelector('#profileFamilyOptions seguras'),'Nombres de familia se muestran como texto seguro');
+ check(window.calls.at(-1).searchParams.get('familias')==='105,106','Perfil consulta todas las PT');
+ check(document.querySelector('#profileKpis .gca-kpi-amount').textContent==='3,000.00','KPI usa ventas filtradas del perfil y no resumen global');
+ document.querySelector('#profileFamilyToggle').click();geometry();
+ const family=code=>document.querySelector('#profileFamilyOptions input[value="'+code+'"]');
+ family('106').click();await wait();
+ check(window.calls.at(-1).searchParams.get('familias')==='105','Cambio de familia enviado');
+ check(document.querySelector('#profileKpis .gca-kpi-amount').textContent==='1,000.00','Ventas recalculadas');
+ check(document.querySelectorAll('#profileProductsTable tbody tr').length===1&&document.querySelector('#profileProductsTable').textContent.includes('P105'),'Detalle filtrado por familia');
+ check(document.querySelector('#profileTrend svg').textContent.includes('1,000'),'Tendencia filtrada');
+ check(document.querySelectorAll('#profileCustomers .gca-profile-rank').length===1,'Ranking de clientes filtrado');
+ check(document.querySelectorAll('#profileKpis .gca-kpi-value')[3].textContent==='2','Conteo de clientes filtrado');
+ family('105').click();await wait();check(family('105').checked,'No permite desmarcar última familia');
+ document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('PT Empaques (105)')&&!document.querySelector('#printContext').textContent.includes('PT Bolsas'),'Impresión identifica familias seleccionadas');
+ window.holdProfile=true;family('106').click();await wait();
+ check(document.querySelector('#profileExport').disabled,'Exportación bloqueada durante consulta');
+ family('106').click();await wait();window.releaseProfile();await wait();
+ check(document.querySelector('#profileKpis .gca-kpi-amount').textContent==='1,000.00','Respuesta anterior no reemplaza última selección');
+ document.querySelector('#profileFamilyAll').click();await wait();check(document.querySelectorAll('#profileFamilyOptions input:checked').length===2,'Seleccionar todas restaura familias');
+ family('106').click();await wait();geometry();
+ document.querySelector('#profileDetails').click();await wait();
+ check(window.calls.at(-1).searchParams.get('familias')==='105','Explorar conserva familias');
+ document.querySelector('#nextPage').click();await wait();check(window.calls.at(-1).searchParams.get('familias')==='105','Página conserva familias');
+ document.querySelector('#clearFilters').click();await wait();check(window.calls.at(-1).searchParams.get('familias')==='105','Limpiar búsquedas conserva contexto PT');
+ nav('producto-agente');await wait();check(!window.calls.at(-1).searchParams.has('familias'),'Navegación ordinaria restaura consulta completa');
+ document.querySelector('[data-company="FAES"]').click();await wait();nav('perfil-agente');await wait();
+ check(document.querySelector('#profileFamilyWrap').hidden,'Cambio de empresa elimina familias');
+ document.querySelector('[data-company="BOLIK"]').click();await wait();
+ document.querySelector('[data-company="FAES"]').click();await wait();
+ window.familyFailure=true;document.querySelector('[data-company="BOLIK"]').click();await wait();
+ window.familyFailure=true;select.value='BOLIK|2';select.dispatchEvent(new Event('change'));await wait();
+ check(document.querySelector('#profileExport').disabled&&document.querySelector('#profileContent').hidden,'Error de catálogo bloquea perfil');
+ check(document.querySelector('#profileFamilyStatus').textContent==='Catálogo no disponible','Error persistente en familias');
+ window.familyFailure=false;window.emptyFamilies=true;document.querySelector('#profileFamilyRetry').click();await wait();
+ check(document.querySelector('#profileFamilyStatus').textContent.includes('No hay familias')&&document.querySelector('#profileExport').disabled,'Catálogo vacío no produce resultados completos');
+ window.emptyFamilies=false;document.querySelector('#profileFamilyRetry').click();await wait();
+ check(!document.querySelector('#profileExport').disabled,'Reintentar recupera catálogo y perfil');
+ document.querySelector('[data-company="all"]').click();await wait();check(document.querySelector('#profileFamilyWrap').hidden,'Todas no usa filtro PT');
+ check(window.calls.filter(u=>u.pathname.includes('Perfil')&&u.searchParams.get('empresa')==='BOLIK').every(u=>u.searchParams.get('familias')),'Ningún perfil BOLIK se consulta sin selección de familias');
  const currency=document.querySelector('#currency');currency.value='USD';currency.dispatchEvent(new Event('change'));await wait();
  check(window.calls.some(u=>u.searchParams.get('moneda')==='USD'),'Moneda enviada al servidor');
  window.emptyNext=true;nav('productos');await wait();check(document.querySelector('#detailTable').textContent.includes('No hay resultados'),'Estado vacío claro');check(document.querySelector('#nextPage').disabled,'Paginación vacía deshabilitada');

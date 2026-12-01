@@ -19,19 +19,28 @@ La cobertura predeterminada es Completa. “Exclusiones Analytics” reproduce l
 
 Los agentes se identifican con Empresa|SlpCode; nombres iguales no se fusionan. Los conteos de clientes y productos distinguen empresa y solo cuentan líneas con importe actual no cero. Las cantidades se agrupan por unidad de venta, sin sumar medidas distintas. La participación usa el total de la empresa y moneda antes de filtrar el detalle. Base anterior cero muestra N/D; base negativa usa el valor absoluto para calcular variación. Las participaciones con importes negativos se muestran como importes en lugar de un anillo engañoso.
 
+## Familias PT de BOLIK
+
+Se adapta el filtro de familias de `K66-Analytics-Agentes-03` únicamente al Perfil de agente cuando se selecciona BOLIK. El catálogo proviene de OITB: nombres que empiezan por PT, con al menos un artículo en OITM. No se filtra por prefijo del código de producto. Se usa el schema configurado en HanaSchema.BOLIK y la clasificación actual del artículo, incluso para las ventas históricas.
+
+Todas las familias PT están seleccionadas inicialmente. Se pueden elegir varias, conservando al menos una; “Seleccionar todas” restaura el conjunto. La selección se aplica a las líneas de facturas y notas de crédito de ambos períodos y recalcula ventas, crecimiento, tendencia, conteos y rankings. Un catálogo vacío o fallido bloquea el perfil y permite reintentar; nunca se sustituye por una consulta sin filtro.
+
+“Explorar todos los productos” conserva las familias en las búsquedas, orden, páginas, Excel e impresión. Limpiar filtros de detalle conserva ese contexto; entrar desde la navegación habitual lo elimina. El perfil y sus exportaciones identifican las familias seleccionadas. Las demás vistas y empresas mantienen su alcance anterior. Los códigos se validan contra el catálogo PT en cada consulta y viajan como parámetros ODBC.
+
 ## Servicios y exportaciones
 Todos los endpoints heredan Control.GerenciaComercial.Ver y Authorize del controlador. No se crean permisos nuevos.
 - AnalyticsPanel: general, tendencia, agentes, cinco resultados producto/unidad y conteos. Máximo 10,000 agentes, con error visible si se supera.
 - AnalyticsDetalle: hasta 100 filas por página, filtros y orden parametrizados o restringidos a columnas conocidas.
-- AnalyticsPerfil: ventas, tendencia, clientes principales agregados por cliente y productos separados por medida.
+- AnalyticsFamilias: catálogo PT de BOLIK, de solo lectura y bajo el mismo permiso comercial.
+- AnalyticsPerfil: ventas, tendencia, clientes principales agregados por cliente y productos separados por medida; admite selección de familias PT de BOLIK.
 - AnalyticsExcel: vuelve a consultar SAP con los filtros; hasta 10,000 filas por hoja. Exporta números como números y neutraliza textos interpretables como fórmulas. Dashboard exporta cinco hojas; perfil exporta agentes, clientes y producto-agente.
 - PDF / Imprimir vista: usa el diálogo del navegador para imprimir o guardar la vista actual como PDF. Indica empresa, fechas, moneda, cobertura y alcance de página. Las tablas imprimen la página visible; Excel contiene el detalle filtrado. Los reportes PDF completos anteriores siguen en Consultas operativas.
 
 Las consultas de datos son SELECT, con schemas HanaSchema.* existentes y parámetros ODBC. SQL POS se mantiene disponible en Consultas operativas y no se suma a SAP. Se eliminaron los datasets ilustrativos del frontend; un fallo de fuente se informa y deshabilita exportación.
 
 ## Verificación
-Ejecutar Tests/GerenciaComercial/run.ps1 para compilación, filtros, permisos, SQL generado, PDF previo, Razor y pruebas existentes. Ejecutar Tests/GerenciaComercial/analytics-browser-smoke.ps1 para las siete vistas, búsqueda, paginación, identidad de agentes, moneda, texto seguro, estilos y apertura de impresión en Edge con datos simulados. El script conserva el HTML de prueba en TEMP para revisión visual; esos datos no se despliegan.
+Ejecutar Tests/GerenciaComercial/run.ps1 para compilación, filtros, permisos, SQL generado, PDF previo, Razor y pruebas existentes. Incluye validación de códigos PT, pertenencia al catálogo, orden posicional ODBC, alcance de los cinco bloques del perfil y lectura del Excel generado. Ejecutar Tests/GerenciaComercial/analytics-browser-smoke.ps1 para las siete vistas, búsqueda, paginación, identidad de agentes, moneda, texto seguro, estilos y apertura de impresión en Edge con datos simulados. Verifica familias múltiples, selección mínima, respuesta atrasada, catálogo vacío/fallido, recuperación y conservación del contexto en el detalle. El script conserva el HTML de prueba en TEMP para revisión visual; esos datos no se despliegan.
 
-La prueba de navegador carga las hojas de estilo del layout real, incluyendo Bootstrap, main.css, main-responsive.css, Site.css y ui-shell.css, dentro de una estructura con encabezado, menú y contenedor de contenido. Ejecuta las siete vistas a 1440, 1366, 1024, 768 y 390 px, menú compacto y zoom del 125 %. Comprueba alineación sin doble margen, superficies claras, importes largos, foco y activación por teclado, filtros desplegables, estados vacíos/error/recuperación, impresión sin margen lateral y ausencia de desbordamiento fuera de las tablas. El helper analytics-layout-browser.test.js usa DevTools de Edge sin paquetes adicionales y guarda capturas de dashboard, clientes y perfil.
+La prueba de navegador carga las hojas de estilo del layout real, incluyendo Bootstrap, main.css, main-responsive.css, Site.css y ui-shell.css, dentro de una estructura con encabezado, menú y contenedor de contenido. Ejecuta las siete vistas a 1440, 1366, 1024, 768 y 390 px, menú compacto y zoom del 125 %. Comprueba alineación sin doble margen, superficies claras, importes largos, foco y activación por teclado, filtros desplegables, estados vacíos/error/recuperación, impresión sin margen lateral y ausencia de desbordamiento fuera de las tablas. El helper analytics-layout-browser.test.js usa DevTools de Edge sin paquetes adicionales y guarda capturas de dashboard, clientes, perfil y selector PT de BOLIK.
 
 La comprobación contra datos reales y tiempos de respuesta de HANA requiere el entorno conectado de SMART-K66. Las pruebas locales no certifican importes reales ni planes de ejecución de SAP.

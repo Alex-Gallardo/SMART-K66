@@ -67,6 +67,18 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
                 const screen=await send("Page.captureScreenshot",{format:"png"},sessionId);
                 fs.writeFileSync(path.join(outputDir,stem+"-"+view+".png"),Buffer.from(screen.data,"base64"));
             }
+            await send("Runtime.evaluate",{expression:"document.querySelector('[data-company=\"BOLIK\"]').click();"},sessionId);
+            await timeout(450);
+            await send("Runtime.evaluate",{expression:"document.querySelector('#profileAgent').value='BOLIK|2';document.querySelector('#profileAgent').dispatchEvent(new Event('change'));"},sessionId);
+            await timeout(450);
+            await send("Runtime.evaluate",{expression:"document.querySelector('#profileFamilyToggle').focus();"},sessionId);
+            await send("Input.dispatchKeyEvent",{type:"keyDown",text:"\r",unmodifiedText:"\r",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
+            await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
+            keyboard=await send("Runtime.evaluate",{expression:"!document.querySelector('#profileFamilyOptions').hidden",returnByValue:true},sessionId);
+            const familyState=await send("Runtime.evaluate",{expression:"({view:document.querySelector('.gca-nav-link[aria-current=page]').dataset.view,disabled:document.querySelector('#profileFamilyToggle').disabled,focus:document.activeElement.id,status:document.querySelector('#profileFamilyStatus').textContent})",returnByValue:true},sessionId);
+            assert.equal(keyboard.result.value,true,"Selector de familias accesible por teclado: "+JSON.stringify(familyState.result.value));
+            const familiesScreen=await send("Page.captureScreenshot",{format:"png"},sessionId);
+            fs.writeFileSync(path.join(outputDir,stem+"-familias-bolik.png"),Buffer.from(familiesScreen.data,"base64"));
             await send("Target.closeTarget",{targetId});
             process.stdout.write("OK layout: "+stem+" · siete vistas, controles, contraste y geometría.\n");
         }

@@ -16,9 +16,12 @@ public static class GerenciaComercialTests
     private sealed class ContextoPrueba : HttpContextBase
     {
         private readonly IPrincipal _usuario;
+        public override HttpResponseBase Response { get { return new RespuestaPrueba(); } }
         public ContextoPrueba(string login) { _usuario = new GenericPrincipal(new GenericIdentity(login), new string[0]); }
         public override IPrincipal User { get { return _usuario; } set { } }
     }
+    private sealed class CachePrueba : HttpCachePolicyBase { public override void SetNoStore() {} }
+    private sealed class RespuestaPrueba : HttpResponseBase { public override HttpCachePolicyBase Cache { get { return new CachePrueba(); } } }
     private static int _passed;
     private static object Invoke(string name, params object[] args)
     {
@@ -178,7 +181,69 @@ public static class GerenciaComercialTests
         HanaHelper.Consultas.Clear();
         new GerenciaComercialDA().Analytics(analyticsFiltro, "general", orden:"current;DROP TABLE X", origen:true);
         Check(HanaHelper.Consultas[0].Contains("CL0149") && !HanaHelper.Consultas[0].Contains("DROP TABLE"), "Exclusiones explícitas y orden restringido.");
-        foreach (string endpoint in new[] { "AnalyticsPanel", "AnalyticsDetalle", "AnalyticsPerfil", "AnalyticsExcel", "Operaciones" })
+        Check(((int[])Invoke("AnalyticsCodigosFamilia", "106,105,106")).SequenceEqual(new[] {105,106}), "Familias: códigos únicos y ordenados.");
+        Check(Invoke("AnalyticsCodigosFamilia", new object[] {null}) == null, "Sin filtro explícito conserva el contrato predeterminado.");
+        foreach (string invalido in new[] {"105,","-1","1.2","105 OR 1=1","１０５","1234567890",string.Join(",",Enumerable.Repeat("105",101))}) {
+            try { Invoke("AnalyticsCodigosFamilia", invalido); throw new Exception("Aceptó código inválido: " + invalido); }
+            catch (TargetInvocationException ex) { Check(ex.InnerException is ArgumentException, "Rechazar familia inválida: " + invalido); }
+        }
+        HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
+        var bolikFiltro = (GerenciaComercialDA.Filtro)Invoke("AnalyticsFiltro", "BOLIK", desdeAvance, hastaAvance, "GTQ", 1, 25, "");
+        var analytics = new GerenciaComercialDA();
+        analytics.Analytics(bolikFiltro, "producto-agente", "BOLIK|2", familias:new[] {105,106});
+        string familiaSql = HanaHelper.Consultas[0];
+        var familiaParametros = HanaHelper.Parametros[0];
+        Check(familiaSql.Split(new[] {"I.\"ItmsGrpCod\" IN (?,?)"}, StringSplitOptions.None).Length == 3, "Familias parametrizadas en facturas y notas de crédito.");
+        Check(familiaParametros.Length == 17 && familiaParametros.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106}) && Convert.ToString(familiaParametros[9].Value) == "BOLIK|2", "Orden posicional ODBC: familias de cada movimiento antes del agente.");
+        Check(familiaSql.Contains("P.\"BeforeFrom\"") && !familiaSql.Contains("105") && familiaSql.Contains("\"SBOBOLIK\".\"OINV\"") && !familiaSql.Contains("SBOESCOCESA"), "Mismo filtro en ambos períodos, limitado al schema de BOLIK.");
+        try { analytics.Analytics(analyticsFiltro, "agentes", familias:new[] {105}); throw new Exception("Familias fuera de BOLIK."); }
+        catch(ArgumentException) { Check(true,"Familias restringidas a BOLIK en la capa de datos."); }
+        try { analytics.Analytics(bolikFiltro, "agentes", familias:new int[0]); throw new Exception("Aceptó selección vacía."); }
+        catch(ArgumentException) { Check(true,"Selección vacía no produce consulta sin filtro."); }
+        HanaHelper.Consultas.Clear(); analytics.AnalyticsFamiliasPtBolik();
+        Check(HanaHelper.Consultas[0].Contains("\"SBOBOLIK\".\"OITB\"") && HanaHelper.Consultas[0].Contains("UPPER(G.\"ItmsGrpNam\") LIKE 'PT%'") && HanaHelper.Consultas[0].Contains("EXISTS (SELECT 1 FROM \"SBOBOLIK\".\"OITM\""), "Catálogo PT por nombre de familia y existencia de artículos, no por código de producto.");
+        var catalogo = new DataTable(); catalogo.Columns.Add("code",typeof(int)); catalogo.Columns.Add("name",typeof(string));
+        catalogo.Rows.Add(105,"PT Empaques"); catalogo.Rows.Add(106,"PT Bolsas");
+        var controller = new GerenciaComercialController();
+        controller.ControllerContext = new System.Web.Mvc.ControllerContext(new ContextoPrueba("admin"),new System.Web.Routing.RouteData(),controller);
+        var seleccionar = typeof(GerenciaComercialController).GetMethod("AnalyticsSeleccionarFamilias",BindingFlags.NonPublic|BindingFlags.Instance);
+        HanaHelper.Resultados.Enqueue(catalogo);
+        var todas = seleccionar.Invoke(controller,new object[] {"BOLIK","BOLIK|2",null,true});
+        Check(((int[])todas.GetType().GetProperty("Codigos").GetValue(todas,null)).SequenceEqual(new[] {105,106}),"Perfil BOLIK usa todas las PT por defecto.");
+        HanaHelper.Resultados.Enqueue(catalogo);
+        var una = seleccionar.Invoke(controller,new object[] {"BOLIK","BOLIK|2","105",true});
+        Check((string)una.GetType().GetProperty("Descripcion").GetValue(una,null)=="PT Empaques (105)","Metadatos describen solo las familias elegidas.");
+        foreach(string empresaFamilia in new[] {"FAES","GRACO",""}) {
+            try { seleccionar.Invoke(controller,new object[] {empresaFamilia,"","105",true}); throw new Exception("Aceptó empresa inválida."); }
+            catch(TargetInvocationException ex) { Check(ex.InnerException is ArgumentException,"Rechaza familias fuera de BOLIK."); }
+        }
+        HanaHelper.Resultados.Enqueue(catalogo);
+        try { seleccionar.Invoke(controller,new object[] {"BOLIK","BOLIK|2","999",true}); throw new Exception("Aceptó familia ajena al catálogo PT."); }
+        catch(TargetInvocationException ex) { Check(ex.InnerException is ArgumentException,"Valida pertenencia al catálogo PT antes de consultar ventas."); }
+        HanaHelper.Resultados.Enqueue(catalogo.Clone());
+        try { seleccionar.Invoke(controller,new object[] {"BOLIK","BOLIK|2",null,true}); throw new Exception("Catálogo vacío sin bloqueo."); }
+        catch(TargetInvocationException ex) { Check(ex.InnerException is ArgumentException,"Catálogo vacío no habilita datos sin filtrar."); }
+        HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear(); HanaHelper.Resultados.Enqueue(catalogo);
+        for(int i=0;i<5;i++)HanaHelper.Resultados.Enqueue(new DataTable());
+        controller.AnalyticsPerfil("BOLIK",desdeAvance,hastaAvance,"GTQ","BOLIK|2",familias:"105,106");
+        Check(HanaHelper.Consultas.Count==6 && HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?,?)")),"Perfil filtra ventas, tendencia, clientes, productos y conteos.");
+        Check(HanaHelper.Parametros.Skip(1).All(ps=>ps.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106})),"Los cinco bloques del perfil comparten selección y períodos.");
+        var datosExcel = new DataTable();
+        datosExcel.Columns.Add("company",typeof(string));datosExcel.Columns.Add("current",typeof(decimal));datosExcel.Columns.Add("total",typeof(int));
+        datosExcel.Rows.Add("BOLIK",1000m,1);
+        HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear(); HanaHelper.Resultados.Enqueue(catalogo);
+        for(int i=0;i<3;i++)HanaHelper.Resultados.Enqueue(datosExcel);
+        var archivo = controller.AnalyticsExcel("perfil-agente","BOLIK",desdeAvance,hastaAvance,"GTQ","BOLIK|2",familias:"105") as System.Web.Mvc.FileContentResult;
+        Check(archivo!=null,"Exportación de perfil genera un archivo Excel real.");
+        using(var libro=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(archivo.FileContents))) {
+            Check(libro.Workbook.Worksheets.Count==3,"Perfil exporta ventas, clientes y productos.");
+            foreach(var hoja in libro.Workbook.Worksheets) {
+                Check(Convert.ToString(hoja.Cells[4,1].Value).Contains("PT Empaques (105)") && !Convert.ToString(hoja.Cells[4,1].Value).Contains("PT Bolsas"),"Cada hoja identifica agente y familias seleccionadas.");
+                Check(hoja.Cells[6,2].Value is double && Convert.ToDouble(hoja.Cells[6,2].Value)==1000d,"Excel conserva importes numéricos.");
+            }
+        }
+        Check(HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?)")) && HanaHelper.Parametros.Skip(1).All(ps=>Convert.ToInt32(ps[5].Value)==105&&Convert.ToInt32(ps[6].Value)==105),"Todas las hojas usan las familias seleccionadas en SAP.");
+        foreach (string endpoint in new[] { "AnalyticsPanel", "AnalyticsDetalle", "AnalyticsPerfil", "AnalyticsExcel", "AnalyticsFamilias", "Operaciones" })
             Check(typeof(GerenciaComercialController).GetMethod(endpoint).GetCustomAttributes(typeof(System.Web.Mvc.HttpGetAttribute), true).Length == 1, "Endpoint Analytics bajo el permiso comercial: " + endpoint);
         Console.WriteLine("OK: " + _passed + " verificaciones de filtros, privacidad, detalle, avances y Analytics.");
         return 0;

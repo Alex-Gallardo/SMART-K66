@@ -60,11 +60,9 @@
         }
         submitted = true;
         input.value = value;
-        if (input.blur) input.blur();
         release();
         dialog.hidden = true;
-        if (window.GaritaUI && window.GaritaUI.qrAccepted) window.GaritaUI.qrAccepted(value, function () { form.submit(); });
-        else form.submit();
+        form.submit();
     }
     open.addEventListener('click', function () {
         if (!window.QrScanner) {

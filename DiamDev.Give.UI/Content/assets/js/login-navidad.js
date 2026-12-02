@@ -43,6 +43,31 @@
         return min + Math.random() * (max - min);
     }
 
+    function addSnowfall() {
+        var snowfall = document.querySelector('.login-snowfall');
+        if (!snowfall) {
+            return;
+        }
+
+        var flakes = document.createDocumentFragment();
+        var flakeCount = 24;
+
+        for (var i = 0; i < flakeCount; i++) {
+            var flake = document.createElement('span');
+            var duration = randomBetween(14, 22);
+            // Spread each flake's starting phase independently of its horizontal position.
+            var phase = ((i * 7) % flakeCount) / flakeCount;
+
+            flake.style.setProperty('--flake-x', (2 + i * 96 / flakeCount) + '%');
+            flake.style.setProperty('--flake-rest-y', (5 + phase * 90) + '%');
+            flake.style.setProperty('--flake-duration', duration + 's');
+            flake.style.setProperty('--flake-delay', (-duration * phase) + 's');
+            flakes.appendChild(flake);
+        }
+
+        snowfall.appendChild(flakes);
+    }
+
     function glowPosition(x, y) {
         return 'translate(' + x + 'vw, ' + y + 'vh) translate(-50%, -50%)';
     }
@@ -51,10 +76,11 @@
         var style = window.getComputedStyle(glow);
         var startX = parseFloat(style.getPropertyValue('--glow-x'));
         var startY = parseFloat(style.getPropertyValue('--glow-y'));
-        var left = Math.max(8, startX - 24);
-        var right = Math.min(92, startX + 24);
-        var top = Math.max(13, startY - 24);
-        var bottom = Math.min(88, startY + 24);
+        var driftRange = 14;
+        var left = Math.max(8, startX - driftRange);
+        var right = Math.min(92, startX + driftRange);
+        var top = Math.max(13, startY - driftRange);
+        var bottom = Math.min(88, startY + driftRange);
         var movement;
 
         function move(x, y) {
@@ -63,12 +89,12 @@
             do {
                 nextX = randomBetween(left, right);
                 nextY = randomBetween(top, bottom);
-            } while (Math.hypot(nextX - x, nextY - y) < 17);
+            } while (Math.hypot(nextX - x, nextY - y) < 8);
 
             movement = glow.animate([
                 { transform: glowPosition(x, y) },
                 { transform: glowPosition(nextX, nextY) }
-            ], { duration: randomBetween(4600, 7500), easing: 'ease-in-out', fill: 'forwards' });
+            ], { duration: randomBetween(12000, 20000), easing: 'ease-in-out', fill: 'forwards' });
 
             movement.onfinish = function (event) {
                 var finished = event.target;
@@ -93,6 +119,8 @@
         reducedMotion.addEventListener('change', applyMotionPreference);
         applyMotionPreference();
     }
+
+    addSnowfall();
 
     if (typeof Element.prototype.animate === 'function') {
         document.querySelectorAll('.login-aurora-glow').forEach(animateGlow);

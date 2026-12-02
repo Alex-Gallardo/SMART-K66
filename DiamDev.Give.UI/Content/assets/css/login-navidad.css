@@ -17,39 +17,66 @@ body.login.login-custom {
     background-position: 17px 31px, 97px 71px;
 }
 
-.login-aurora::before,
-.login-aurora::after {
-    content: "";
+.login-aurora-glow {
     position: absolute;
-    inset: -18%;
+    top: 0;
+    left: 0;
+    width: var(--glow-size);
+    aspect-ratio: 1;
+    transform: translate(var(--glow-x), var(--glow-y)) translate(-50%, -50%);
+    background: radial-gradient(circle closest-side,
+        rgba(var(--glow-core), .92),
+        rgba(var(--glow-color), .76) 27%,
+        rgba(var(--glow-color), .4) 54%,
+        rgba(var(--glow-color), .12) 77%,
+        rgba(var(--glow-color), 0));
+    opacity: .58;
+    animation: login-aurora-pulse var(--pulse-time) ease-in-out var(--pulse-delay) infinite;
 }
 
-.login-aurora::before {
-    background:
-        radial-gradient(ellipse 32% 13% at 30% 38%, rgba(126, 248, 196, .65) 0%,
-            rgba(43, 219, 155, .54) 33%, rgba(17, 145, 159, .25) 66%, transparent 100%),
-        radial-gradient(ellipse 38% 24% at 31% 42%, rgba(15, 130, 118, .57), transparent 100%),
-        radial-gradient(ellipse 36% 22% at 36% 53%, rgba(39, 103, 213, .61), transparent 100%);
-    transform: rotate(-23deg);
-    animation: login-aurora-north 19s ease-in-out infinite alternate;
+.login-aurora-green {
+    --glow-x: 23vw;
+    --glow-y: 35vh;
+    --glow-size: clamp(280px, 68vmin, 680px);
+    --glow-core: 150, 250, 193;
+    --glow-color: 31, 206, 147;
+    --pulse-time: 5.8s;
+    --pulse-delay: -1.4s;
 }
 
-.login-aurora::after {
-    background:
-        radial-gradient(ellipse 26% 12% at 73% 64%, rgba(255, 227, 156, .64) 0%,
-            rgba(255, 174, 101, .49) 34%, rgba(232, 82, 109, .29) 68%, transparent 100%),
-        radial-gradient(ellipse 37% 19% at 70% 67%, rgba(216, 57, 87, .57), transparent 100%),
-        radial-gradient(ellipse 36% 26% at 70% 71%, rgba(159, 35, 73, .50), transparent 100%);
-    transform: rotate(-25deg);
-    animation: login-aurora-south 23s ease-in-out infinite alternate;
+.login-aurora-blue {
+    --glow-x: 30vw;
+    --glow-y: 73vh;
+    --glow-size: clamp(280px, 65vmin, 650px);
+    --glow-core: 111, 174, 255;
+    --glow-color: 49, 114, 237;
+    --pulse-time: 6.7s;
+    --pulse-delay: -3.3s;
 }
 
-@keyframes login-aurora-north {
-    to { transform: translate(6%, 7%) rotate(-13deg) scale(1.12); }
+.login-aurora-red {
+    --glow-x: 77vw;
+    --glow-y: 63vh;
+    --glow-size: clamp(280px, 70vmin, 700px);
+    --glow-core: 255, 143, 167;
+    --glow-color: 224, 51, 85;
+    --pulse-time: 5.1s;
+    --pulse-delay: -3s;
 }
 
-@keyframes login-aurora-south {
-    to { transform: translate(-5%, -6%) rotate(-35deg) scale(1.08); }
+.login-aurora-gold {
+    --glow-x: 84vw;
+    --glow-y: 25vh;
+    --glow-size: clamp(230px, 55vmin, 550px);
+    --glow-core: 255, 233, 158;
+    --glow-color: 246, 185, 69;
+    --pulse-time: 7.2s;
+    --pulse-delay: -1.8s;
+}
+
+@keyframes login-aurora-pulse {
+    0%, 100% { opacity: .10; }
+    50% { opacity: .94; }
 }
 
 .login-aurora-snow {
@@ -220,8 +247,7 @@ body.login-custom .box-login {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .login-aurora::before,
-    .login-aurora::after,
+    .login-aurora-glow,
     .login-aurora-snow span,
     .login-custom .box-login {
         animation: none;

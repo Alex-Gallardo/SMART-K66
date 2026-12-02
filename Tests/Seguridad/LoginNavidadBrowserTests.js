@@ -92,6 +92,54 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
             await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
         }
 
+        const glows = "Array.from(document.querySelectorAll('.login-aurora-glow'))";
+
+        async function verifyAurora(width) {
+            const sample = `${glows}.map(glow => {
+                const { x, y, width, height } = glow.getBoundingClientRect();
+                const { opacity, backgroundImage } = getComputedStyle(glow);
+                return { x, y, opacity: Number(opacity), round: width > 0 && Math.abs(width - height) < .1 && backgroundImage.includes('circle') };
+            })`;
+            const first = await evaluate(sample);
+            assert.equal(first.length, 4);
+            assert.ok(first.every(glow => glow.round), `Los cuatro resplandores deben ser circulares a ${width}px`);
+
+            await until(async () => {
+                const frame = await evaluate(sample);
+                return frame.every((glow, i) => Math.hypot(glow.x - first[i].x, glow.y - first[i].y) > 1) &&
+                    frame.some((glow, i) => Math.abs(glow.opacity - first[i].opacity) > .1);
+            }, `La aurora no cambió de posición y brillo por sí sola a ${width}px`);
+
+            const pulses = await evaluate(`${glows}.map(glow => {
+                const pulse = glow.getAnimations().find(animation => animation instanceof CSSAnimation);
+                const { delay, duration, iterations } = pulse.effect.getTiming();
+                pulse.pause();
+                const levels = [1, 1.5, 2].map(cycle => {
+                    pulse.currentTime = delay + duration * cycle;
+                    return Number(getComputedStyle(glow).opacity);
+                });
+                pulse.play();
+                return { levels, repeats: iterations === Infinity };
+            })`);
+            for (const { levels: [dim, bright, dimAgain], repeats } of pulses) {
+                assert.ok(repeats && dim < .2 && bright > .85 && dimAgain < .2, 'El resplandor debe apagarse y volver a encenderse en bucle');
+            }
+
+            const movements = accelerate => `${glows}.map(glow => {
+                const motion = glow.getAnimations().find(animation => !(animation instanceof CSSAnimation));
+                if (!motion) return null;
+                if (${accelerate}) motion.playbackRate = 40;
+                return motion.effect.getKeyframes().map(frame => frame.transform);
+            })`;
+            for (let cycle = 0; cycle < 2; cycle++) {
+                const previous = await evaluate(movements(true));
+                await until(async () => {
+                    const next = await evaluate(movements(false));
+                    return next.every((leg, i) => leg && leg[0] === previous[i][1] && leg[1] !== previous[i][0]);
+                }, `La aurora no continuó desde su destino hacia un punto nuevo en el ciclo ${cycle + 1} a ${width}px`);
+            }
+        }
+
         await send('Page.enable');
         await send('Network.enable');
         await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
@@ -138,14 +186,14 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     fieldClickable: document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2) === user,
                     decorative: aurora.getAttribute('aria-hidden') === 'true' && getComputedStyle(aurora).pointerEvents === 'none',
                     lights: getComputedStyle(card, '::before').backgroundImage.includes('radial-gradient'),
-                    gradient: getComputedStyle(card, '::after').backgroundImage.includes('linear-gradient'),
-                    moving: getComputedStyle(aurora, '::before').animationName !== 'none'
+                    gradient: getComputedStyle(card, '::after').backgroundImage.includes('linear-gradient')
                 };
             })()`);
             assert.deepEqual(layout, {
                 width, cardClear: true, logoLoaded: true, submitVisible: true, fieldClickable: true,
-                decorative: true, lights: true, gradient: true, moving: true
+                decorative: true, lights: true, gradient: true
             });
+            await verifyAurora(width);
 
             if (mobile) continue;
 
@@ -175,10 +223,11 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
             await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
             await until(async () => await evaluate(offset) === '0px', 'El desplazamiento no se restableció');
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1100, y: 100 });
-            assert.equal(await evaluate("getComputedStyle(document.querySelector('.login-aurora'), '::before').animationName"), 'none');
+            assert.ok(await evaluate(`${glows}.every(glow => glow.getAnimations().length === 0 && Number(getComputedStyle(glow).opacity) > 0)`));
             assert.equal(await evaluate("getComputedStyle(document.querySelector('.login-aurora-snow span')).animationName"), 'none');
             assert.equal(await evaluate(offset), '0px');
             await send('Emulation.setEmulatedMedia', { features: [] });
+            await until(() => evaluate(`${glows}.every(glow => glow.getAnimations().length === 2)`), 'La aurora no reinició al restaurar la preferencia de movimiento');
         }
     } finally {
         socket?.close();

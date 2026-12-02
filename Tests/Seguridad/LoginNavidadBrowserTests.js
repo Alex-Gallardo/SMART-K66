@@ -106,8 +106,8 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
 
             await until(async () => {
                 const frame = await evaluate(sample);
-                return frame.every((glow, i) => Math.hypot(glow.x - first[i].x, glow.y - first[i].y) > 1) &&
-                    frame.some((glow, i) => Math.abs(glow.opacity - first[i].opacity) > .1);
+                return frame.every((glow, i) => Math.hypot(glow.x - first[i].x, glow.y - first[i].y) > .5) &&
+                    frame.some((glow, i) => Math.abs(glow.opacity - first[i].opacity) > .025);
             }, `La aurora no cambió de posición y brillo por sí sola a ${width}px`);
 
             const pulses = await evaluate(`${glows}.map(glow => {
@@ -119,25 +119,104 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     return Number(getComputedStyle(glow).opacity);
                 });
                 pulse.play();
-                return { levels, repeats: iterations === Infinity };
+                return { levels, duration, repeats: iterations === Infinity };
             })`);
-            for (const { levels: [dim, bright, dimAgain], repeats } of pulses) {
-                assert.ok(repeats && dim < .2 && bright > .85 && dimAgain < .2, 'El resplandor debe apagarse y volver a encenderse en bucle');
+            for (const { levels: [dim, bright, dimAgain], duration, repeats } of pulses) {
+                assert.ok(repeats && duration >= 11000 && dim >= .25 && bright - dim >= .25 &&
+                    bright <= .65 && dimAgain === dim, 'El brillo de la aurora debe variar suavemente en bucle');
             }
 
             const movements = accelerate => `${glows}.map(glow => {
                 const motion = glow.getAnimations().find(animation => !(animation instanceof CSSAnimation));
                 if (!motion) return null;
                 if (${accelerate}) motion.playbackRate = 40;
-                return motion.effect.getKeyframes().map(frame => frame.transform);
+                return {
+                    duration: motion.effect.getTiming().duration,
+                    points: motion.effect.getKeyframes().map(frame => frame.transform)
+                };
             })`;
             for (let cycle = 0; cycle < 2; cycle++) {
                 const previous = await evaluate(movements(true));
+                assert.ok(previous.every(leg => leg && leg.duration >= 12000 && leg.duration <= 20000));
                 await until(async () => {
                     const next = await evaluate(movements(false));
-                    return next.every((leg, i) => leg && leg[0] === previous[i][1] && leg[1] !== previous[i][0]);
+                    return next.every((leg, i) => leg && leg.points[0] === previous[i].points[1] && leg.points[1] !== previous[i].points[0]);
                 }, `La aurora no continuó desde su destino hacia un punto nuevo en el ciclo ${cycle + 1} a ${width}px`);
             }
+        }
+
+        async function verifyDecorations(mobile) {
+            const sampleFrame = `(() => {
+                const flake = document.querySelector('.login-snowfall span');
+                const star = document.querySelector('.login-aurora-snow span');
+                const lights = document.querySelector('.login-card-lights');
+                const card = document.querySelector('.box-login');
+                return {
+                    snowY: flake.getBoundingClientRect().top,
+                    star: Number(getComputedStyle(star).opacity),
+                    lights: Number(getComputedStyle(lights, '::before').opacity),
+                    edge: parseFloat(getComputedStyle(card, '::after').backgroundPositionX)
+                };
+            })()`;
+            const first = await evaluate(sampleFrame);
+            await until(async () => {
+                const frame = await evaluate(sampleFrame);
+                return frame.snowY - first.snowY > 1 &&
+                    Math.abs(frame.star - first.star) > .03 &&
+                    Math.abs(frame.lights - first.lights) > .03 &&
+                    Math.abs(frame.edge - first.edge) > 1;
+            }, 'La nieve, las estrellas y los adornos de la tarjeta deben animarse sin intervención');
+
+            const effects = await evaluate(`(() => {
+                function sample(element, name, read, phases, pseudo) {
+                    const animations = element.getAnimations({ subtree: Boolean(pseudo) });
+                    const animation = animations.find(item =>
+                        item.animationName === name && (!pseudo || item.effect.pseudoElement === pseudo));
+                    if (!animation) {
+                        const found = animations.map(item => item.animationName + ':' + item.effect.pseudoElement);
+                        throw new Error('Falta la animación ' + name + ' ' + (pseudo || '') + '. Encontradas: ' + found.join(', '));
+                    }
+
+                    const { delay, duration, iterations } = animation.effect.getTiming();
+                    const currentTime = animation.currentTime;
+                    animation.pause();
+                    const values = phases.map(phase => {
+                        animation.currentTime = delay + duration * phase;
+                        return read(element, pseudo);
+                    });
+                    animation.currentTime = currentTime;
+                    animation.play();
+                    return { values, delay, loops: iterations === Infinity };
+                }
+
+                const flakes = Array.from(document.querySelectorAll('.login-snowfall span'));
+                const visibleFlakes = flakes.filter(flake => getComputedStyle(flake).display !== 'none');
+                const readOpacity = (element, pseudo) => Number(getComputedStyle(element, pseudo).opacity);
+                const star = document.querySelector('.login-aurora-snow span');
+                const lights = document.querySelector('.login-card-lights');
+                const card = document.querySelector('.box-login');
+                return {
+                    flakeCount: visibleFlakes.length,
+                    fall: sample(visibleFlakes[0], 'login-flake-fall',
+                        flake => flake.getBoundingClientRect().top, [1.1, 1.8, 2.1]),
+                    twinkle: sample(star, 'login-star-twinkle', readOpacity, [1, 1.5, 2]),
+                    warm: sample(lights, 'login-card-lights', readOpacity, [1, 1.5, 2], '::before'),
+                    cool: sample(lights, 'login-card-lights', readOpacity, [1, 1.5, 2], '::after'),
+                    edge: sample(card, 'login-card-edge',
+                        (element, pseudo) => getComputedStyle(element, pseudo).backgroundPositionX, [1, 2, 3], '::after')
+                };
+            })()`);
+
+            assert.equal(effects.flakeCount, mobile ? 12 : 24);
+            const [start, end, restart] = effects.fall.values;
+            assert.ok(effects.fall.loops && end - start > 300 && Math.abs(restart - start) < 1, 'La nieve debe caer y volver a empezar arriba');
+            for (const effect of [effects.twinkle, effects.warm, effects.cool]) {
+                const [dim, bright, dimAgain] = effect.values;
+                assert.ok(effect.loops && bright - dim > .5 && dimAgain === dim, 'Las estrellas y las luces deben encenderse y atenuarse en bucle');
+            }
+            assert.notEqual(effects.warm.delay, effects.cool.delay);
+            const [edgeStart, edgeEnd, edgeRestart] = effects.edge.values;
+            assert.ok(effects.edge.loops && edgeStart !== edgeEnd && edgeStart === edgeRestart, 'El degradado del borde debe desplazarse en bucle');
         }
 
         await send('Page.enable');
@@ -161,7 +240,7 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                 throw new Error(`${error.message}. ${JSON.stringify(state)}`, { cause: error });
             }
 
-            await until(() => evaluate("document.querySelector('.box-login').getAnimations().length === 0"), 'La tarjeta no terminó su transición');
+            await until(() => evaluate("!document.querySelector('.box-login').getAnimations().some(animation => animation.animationName === 'fadeInLogin')"), 'La tarjeta no terminó su transición');
 
             if (process.env.LOGIN_SCREENSHOTS) {
                 const shot = await send('Page.captureScreenshot', { format: 'png' });
@@ -173,6 +252,7 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                 const logo = document.querySelector('.logo-k66 img');
                 const hat = document.querySelector('.logo-k66-hat');
                 const card = document.querySelector('.box-login');
+                const lights = card.querySelector('.login-card-lights');
                 const navbar = document.querySelector('.navbar');
                 const submit = card.querySelector('button[type="submit"]');
                 const user = document.getElementById('Usuario');
@@ -185,7 +265,7 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     submitVisible: submit.getBoundingClientRect().bottom <= innerHeight,
                     fieldClickable: document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2) === user,
                     decorative: aurora.getAttribute('aria-hidden') === 'true' && getComputedStyle(aurora).pointerEvents === 'none',
-                    lights: getComputedStyle(card, '::before').backgroundImage.includes('radial-gradient'),
+                    lights: lights.getAttribute('aria-hidden') === 'true' && getComputedStyle(lights).pointerEvents === 'none',
                     gradient: getComputedStyle(card, '::after').backgroundImage.includes('linear-gradient')
                 };
             })()`);
@@ -194,6 +274,7 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                 decorative: true, lights: true, gradient: true
             });
             await verifyAurora(width);
+            await verifyDecorations(mobile);
 
             if (mobile) continue;
 
@@ -218,13 +299,15 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
 
             const offset = "document.querySelector('.login-aurora-snow').style.getPropertyValue('--snow-x')";
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 100, y: 100 });
-            await until(async () => parseFloat(await evaluate(offset)) < 0, 'Los copos no reaccionaron al cursor');
+            await until(async () => parseFloat(await evaluate(offset)) < 0, 'Las estrellas no reaccionaron al cursor');
 
             await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
             await until(async () => await evaluate(offset) === '0px', 'El desplazamiento no se restableció');
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1100, y: 100 });
             assert.ok(await evaluate(`${glows}.every(glow => glow.getAnimations().length === 0 && Number(getComputedStyle(glow).opacity) > 0)`));
-            assert.equal(await evaluate("getComputedStyle(document.querySelector('.login-aurora-snow span')).animationName"), 'none');
+            assert.ok(await evaluate(`Array.from(document.querySelectorAll('.login-aurora-snow span, .login-snowfall span, .login-card-lights, .box-login'))
+                .every(element => element.getAnimations({ subtree: true }).every(animation => !(animation instanceof CSSAnimation)))`),
+                'La decoración debe quedar estática con movimiento reducido');
             assert.equal(await evaluate(offset), '0px');
             await send('Emulation.setEmulatedMedia', { features: [] });
             await until(() => evaluate(`${glows}.every(glow => glow.getAnimations().length === 2)`), 'La aurora no reinició al restaurar la preferencia de movimiento');

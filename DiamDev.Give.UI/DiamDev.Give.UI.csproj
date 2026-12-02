@@ -201,6 +201,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Content\assets\css\jquery.bootstrap-touchspin.css" />
+    <Content Include="Content\assets\css\login-navidad.css" />
     <Content Include="Content\assets\css\main-responsive.css" />
     <Content Include="Content\assets\css\main.css" />
     <Content Include="Content\assets\css\theme_black_and_white.css" />
@@ -244,6 +245,7 @@
     <Content Include="Content\assets\js\index.js" />
     <Content Include="Content\assets\js\jquery.bootstrap-touchspin.js" />
     <Content Include="Content\assets\js\login.js" />
+    <Content Include="Content\assets\js\login-navidad.js" />
     <Content Include="Content\assets\js\main.js" />
     <Content Include="Content\assets\js\maps.js" />
     <Content Include="Content\assets\js\table-data.js" />

@@ -1,0 +1,236 @@
+body.login.login-custom {
+    min-height: 100vh;
+    isolation: isolate;
+    background: radial-gradient(ellipse at 50% 40%, #142d49, #081326 75%);
+}
+
+.login-aurora {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background-image:
+        radial-gradient(circle, rgba(209, 226, 255, .32) 1px, transparent 1.6px),
+        radial-gradient(circle, rgba(246, 226, 189, .23) 1px, transparent 1.6px);
+    background-size: 131px 149px, 193px 173px;
+    background-position: 17px 31px, 97px 71px;
+}
+
+.login-aurora::before,
+.login-aurora::after {
+    content: "";
+    position: absolute;
+    inset: -18%;
+}
+
+.login-aurora::before {
+    background:
+        radial-gradient(ellipse 32% 13% at 30% 38%, rgba(126, 248, 196, .65) 0%,
+            rgba(43, 219, 155, .54) 33%, rgba(17, 145, 159, .25) 66%, transparent 100%),
+        radial-gradient(ellipse 38% 24% at 31% 42%, rgba(15, 130, 118, .57), transparent 100%),
+        radial-gradient(ellipse 36% 22% at 36% 53%, rgba(39, 103, 213, .61), transparent 100%);
+    transform: rotate(-23deg);
+    animation: login-aurora-north 19s ease-in-out infinite alternate;
+}
+
+.login-aurora::after {
+    background:
+        radial-gradient(ellipse 26% 12% at 73% 64%, rgba(255, 227, 156, .64) 0%,
+            rgba(255, 174, 101, .49) 34%, rgba(232, 82, 109, .29) 68%, transparent 100%),
+        radial-gradient(ellipse 37% 19% at 70% 67%, rgba(216, 57, 87, .57), transparent 100%),
+        radial-gradient(ellipse 36% 26% at 70% 71%, rgba(159, 35, 73, .50), transparent 100%);
+    transform: rotate(-25deg);
+    animation: login-aurora-south 23s ease-in-out infinite alternate;
+}
+
+@keyframes login-aurora-north {
+    to { transform: translate(6%, 7%) rotate(-13deg) scale(1.12); }
+}
+
+@keyframes login-aurora-south {
+    to { transform: translate(-5%, -6%) rotate(-35deg) scale(1.08); }
+}
+
+.login-aurora-snow {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    transform: translate(var(--snow-x, 0px), var(--snow-y, 0px));
+    transition: transform .45s ease-out;
+}
+
+.login-aurora-snow span {
+    position: absolute;
+    top: var(--top);
+    left: var(--left);
+    width: var(--size, 14px);
+    height: var(--size, 14px);
+    color: #c1e5fa;
+    opacity: .64;
+    background: currentColor;
+    clip-path: polygon(50% 0, 60% 39%, 100% 50%, 60% 61%, 50% 100%, 40% 61%, 0 50%, 40% 39%);
+    animation: login-snow-drift 7s ease-in-out var(--delay) infinite alternate;
+}
+
+.login-aurora-snow span:nth-child(3n) {
+    color: #ffe0a2;
+}
+
+.login-aurora-snow span:nth-child(4n) {
+    background:
+        linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat,
+        linear-gradient(60deg, transparent 46%, currentColor 47% 53%, transparent 54%),
+        linear-gradient(-60deg, transparent 46%, currentColor 47% 53%, transparent 54%);
+    clip-path: none;
+}
+
+.login-aurora-snow span:nth-child(1) { --left: 9%; --top: 23%; --delay: -3s; }
+.login-aurora-snow span:nth-child(2) { --left: 23%; --top: 39%; --delay: -5s; --size: 9px; }
+.login-aurora-snow span:nth-child(3) { --left: 28%; --top: 17%; --delay: -2s; }
+.login-aurora-snow span:nth-child(4) { --left: 14%; --top: 72%; --delay: -1s; --size: 23px; }
+.login-aurora-snow span:nth-child(5) { --left: 34%; --top: 83%; --delay: -6s; --size: 8px; }
+.login-aurora-snow span:nth-child(6) { --left: 84%; --top: 27%; --delay: -4s; --size: 19px; }
+.login-aurora-snow span:nth-child(7) { --left: 75%; --top: 47%; --delay: -2s; --size: 11px; }
+.login-aurora-snow span:nth-child(8) { --left: 90%; --top: 62%; --delay: -5s; --size: 23px; }
+.login-aurora-snow span:nth-child(9) { --left: 68%; --top: 84%; --delay: -1s; --size: 11px; }
+.login-aurora-snow span:nth-child(10) { --left: 83%; --top: 79%; --delay: -3s; }
+
+@keyframes login-snow-drift {
+    to { transform: translate(8px, -16px) rotate(18deg); }
+}
+
+body.login-custom .navbar-inverse {
+    background: rgba(7, 17, 32, .78);
+    border-bottom: 1px solid rgba(220, 234, 255, .14);
+}
+
+body.login-custom .main-login {
+    margin-top: 72px;
+}
+
+.logo-k66-emblem {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    transition: transform .3s ease;
+}
+
+.logo-k66-emblem:hover {
+    transform: scale(1.03);
+}
+
+.logo-k66-hat {
+    position: absolute;
+    top: -27px;
+    left: 36%;
+    width: 78px;
+    height: 48px;
+    transform: rotate(-13deg);
+    filter: drop-shadow(0 3px 3px rgba(1, 8, 22, .45));
+    pointer-events: none;
+}
+
+.logo-k66-hat::before,
+.logo-k66-hat::after,
+.logo-k66-hat span {
+    content: "";
+    position: absolute;
+    display: block;
+}
+
+.logo-k66-hat::before {
+    inset: 0;
+    background: linear-gradient(150deg, #ff7575 5%, #d53246 40%, #8a1330 72%);
+    clip-path: path('M 7 21 C 9 7 19 0 32 3 C 45 5 54 19 66 37 L 24 39 C 24 30 22 24 18 20 C 15 17 12 20 7 21 Z');
+}
+
+.logo-k66-hat::after {
+    left: 19px;
+    top: 33px;
+    width: 51px;
+    height: 12px;
+    background: linear-gradient(#fffdf5, #e8e4f0);
+    border-radius: 55% 55% 8px 8px;
+}
+
+.logo-k66-hat span {
+    top: 15px;
+    left: 1px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 25%, #fffdf5 35%, #d7d4e5);
+}
+
+body.login-custom .box-login {
+    position: relative;
+    box-shadow: 0 0 0 1px rgba(255, 226, 158, .72), 0 18px 52px rgba(2, 10, 24, .47);
+}
+
+.login-custom .box-login::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 13px;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at 12px 6px, #cb334c 2px, rgba(222, 57, 86, .37) 3px, transparent 7px),
+        radial-gradient(circle at 36px 7px, #268862 2px, rgba(64, 190, 135, .39) 3px, transparent 7px),
+        radial-gradient(circle at 60px 6px, #c28a24 2px, rgba(255, 196, 79, .55) 3px, transparent 7px),
+        radial-gradient(circle at 84px 7px, #457ac5 2px, rgba(91, 149, 226, .38) 3px, transparent 7px),
+        radial-gradient(ellipse 50px 10px at 48px -5px, transparent 91%, #c7ad76 94%, transparent 100%);
+    background-size: 96px 13px;
+    background-position: center top;
+}
+
+.login-custom .box-login::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, #40a97a 18%, #478ccf 38%, #e8b857 64%, #d65a70 82%, transparent);
+}
+
+@media (max-width: 767px) {
+    body.login-custom .main-login {
+        padding-bottom: 20px;
+    }
+
+    .login-aurora-snow span:nth-child(even) {
+        display: none;
+    }
+}
+
+@media (max-width: 480px) and (max-height: 660px) {
+    body.login-custom .logo-k66 {
+        margin-bottom: 6px;
+        padding-bottom: 10px;
+    }
+
+    body.login-custom .logo-k66 img {
+        width: 160px;
+    }
+
+    .logo-k66-hat {
+        left: 30%;
+        transform: translateY(-4px) rotate(-13deg) scale(.85);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .login-aurora::before,
+    .login-aurora::after,
+    .login-aurora-snow span,
+    .login-custom .box-login {
+        animation: none;
+    }
+
+    .login-aurora-snow,
+    .logo-k66-emblem,
+    .logo-k66-emblem:hover {
+        transform: none;
+        transition: none;
+    }
+}

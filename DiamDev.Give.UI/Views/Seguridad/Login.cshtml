@@ -29,28 +29,12 @@
     <link href="~/Content/assets/css/theme_dark.css" rel="stylesheet" />
     <link href="~/Content/Site.css" rel="stylesheet" />
     <link href="~/Content/toastr.min.css" rel="stylesheet" />
+    <link href="~/Content/assets/css/login-navidad.css" rel="stylesheet" />
     <!--[if IE 7]>
     <link rel="stylesheet" href="assets/plugins/font-awesome/css/font-awesome-ie7.min.css">
     <![endif]-->
     <!--Fin de Plantillas CSS-->
     <style>
-
-         /* =======================================================
-        FONDO LOGIN
-        ======================================================= */
-
-         body.login-background {
-             min-height: 100vh;
-             background: radial-gradient( circle at center, #0b6ea8 0%, #04507d 35%, #01385c 65%, #002845 100% );
-             background-attachment: fixed;
-         }
-
-        body.login-custom {
-            min-height: 100vh !important;
-            /* Fondo radial */
-            background: radial-gradient( circle at center, #0d6ea8 0%, #04537f 35%, #00365a 65%, #00213a 100% ) !important;
-            background-attachment: fixed;
-        }
 
          /* =======================================================
         CONTENEDOR
@@ -72,12 +56,7 @@
              .logo-k66 img {
                  width: 240px;
                  max-width: 100%;
-                 transition: all .3s ease;
              }
-
-                 .logo-k66 img:hover {
-                     transform: scale(1.03);
-                 }
 
          /* =======================================================
         TARJETA LOGIN
@@ -184,6 +163,12 @@
     <link rel="shortcut icon" href="~/favicon.ico" />
 </head>
 <body class="login example2 login-custom" >
+    <div class="login-aurora" aria-hidden="true">
+        <div class="login-aurora-snow">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+        </div>
+    </div>
     <div class="navbar navbar-inverse navbar-fixed-top">
         <!-- start: TOP NAVIGATION CONTAINER -->
         <div class="container">
@@ -223,7 +208,10 @@
     </div>    
     <div class="main-login col-sm-4 col-sm-offset-4  login-container" >    
           <div class="logo logo-k66">
-            <img src="~/Content/assets/images/logo.png"  alt="Grupo K66" />
+            <span class="logo-k66-emblem">
+                <img src="~/Content/assets/images/logo.png" alt="Grupo K66" />
+                <span class="logo-k66-hat" aria-hidden="true"><span></span></span>
+            </span>
         </div>
         <!-- start: LOGIN BOX -->
         <div class="box-login">
@@ -280,6 +268,7 @@
     <!-- start: JAVASCRIPTS REQUIRED FOR THIS PAGE ONLY -->
     <script src="~/Content/assets/plugins/jquery-validation/dist/jquery.validate.min.js"></script>   
     <script src="~/Content/assets/js/login.js"></script>
+    <script src="~/Content/assets/js/login-navidad.js" defer></script>
     <!-- end: JAVASCRIPTS REQUIRED FOR THIS PAGE ONLY -->
     <script type="text/javascript">
         $(function () {

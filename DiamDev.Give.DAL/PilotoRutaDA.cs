@@ -799,7 +799,8 @@ WHERE s.name=N'dbo' AND o.name IN(N'RT_RUTAS',N'RT_RUTAS_DET');";
                         var recibido=cierre.Documentos.Where(d=>ids.Contains(d.RowId)).OrderBy(d=>d.RowId).ToArray();
                         if(recibido.Length!=esperado.Length || recibido.Where((d,i)=>d.RowId!=esperado[i].RowId ||
                            d.Visito!=esperado[i].Visito || d.Entrega!=esperado[i].Entrega ||
-                           (d.Motivo??"")!=(esperado[i].Motivo??"") || (d.Observaciones??"")!=(esperado[i].Observaciones??"")).Any())
+                           (d.Motivo??"")!=(esperado[i].Motivo??"") || NormalizarSaltosObservacion(d.Observaciones) !=
+    NormalizarSaltosObservacion(esperado[i].Observaciones)).Any())
                             throw new PilotoException(409,"Hay cambios sin guardar en un cliente. Guarda el cliente y vuelve a revisar.");
                     }
                     VerificarTrigger(cn,tx);
@@ -862,6 +863,13 @@ VALUES(@u,@s,@ruta,@login,@operador,@huella,@antes,@despues);"))
                     tx.Commit();
                 }
             }
+        }
+
+        private static string NormalizarSaltosObservacion(string valor)
+        {
+            return (valor ?? string.Empty)
+                .Replace("\r\n", "\n")
+                .Replace("\r", "\n");
         }
 
         private static string ObservacionEsperada(string anterior,string nueva)

@@ -110,7 +110,7 @@ internal static class RazorPreview
     }
     public static PilotoPanelModelo Panel(string seccion="resumen",bool admin=false)
     {
-        var f=new PilotoPanelFiltro{Desde="2026-09-21",Hasta="2026-09-29",Seccion=seccion};f.Validar(new DateTime(2026,9,29));
+        var f=new PilotoPanelFiltro{Desde="2026-09-01",Hasta="2027-01-05",Seccion=seccion};f.Validar(new DateTime(2026,9,29));
         var m=new PilotoPanelModelo{Filtro=f,Catalogo="APK66 DEMO",PuedeAdministrar=admin,ActualizadoUtc=new DateTime(2026,9,29,16,30,0)};
         var p=new PilotoPanelPiloto{Id=1,Login="piloto_demo",Nombre="Piloto de demostración",Empleado="PILOTO DEMO",Operador="piloto_demo",CuentaActiva=true,RolPiloto=true,PermisoVer=true,PermisoConfirmar=true,VinculoActivo=true,EmpleadoActivo=true,EmpleadoUnico=true,Rutas=4};p.Centros.Add("PC");p.Placas.Add("DEMO");p.PlacasDisponibles.Add("DEMO");m.Pilotos.Add(p);
         foreach(var estado in new[]{"E","A","C","X"}) {

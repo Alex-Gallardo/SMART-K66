@@ -21,7 +21,9 @@
     function validDates(from, to) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return false;
         var a = new Date(from + 'T00:00:00Z'), b = new Date(to + 'T00:00:00Z');
-        return !isNaN(a) && !isNaN(b) && a.toISOString().slice(0, 10) === from && b.toISOString().slice(0, 10) === to && b >= a && b - a < 31 * 86400000;
+        // El servidor usa el día siguiente a Hasta como fin exclusivo.
+        return !isNaN(a) && !isNaN(b) && a.toISOString().slice(0, 10) === from && b.toISOString().slice(0, 10) === to &&
+            a.getUTCFullYear() > 0 && b >= a && to < '9999-12-31';
     }
     if (form) {
         var filterToggle = document.getElementById('panel-filter-toggle');
@@ -41,7 +43,7 @@
             if (!validDates(a.value, b.value)) {
                 event.preventDefault(); a.setAttribute('aria-invalid', 'true'); b.setAttribute('aria-invalid', 'true');
                 showFilters(true);
-                notify('Selecciona fechas válidas, en orden y con un máximo de 31 días.', true); a.focus();
+                notify('Selecciona fechas válidas y en orden.', true); a.focus();
             }
         });
         form.querySelectorAll('[data-period]').forEach(function (button) {

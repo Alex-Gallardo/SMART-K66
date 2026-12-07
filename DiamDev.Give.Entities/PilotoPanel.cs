@@ -33,8 +33,8 @@ namespace DiamDev.Give.Entities
             DateTime a,b;
             if(!DateTime.TryParseExact(Desde,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out a) ||
                !DateTime.TryParseExact(Hasta,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out b) ||
-               b<a || (b-a).TotalDays>=31 || b==DateTime.MaxValue.Date)
-                throw new PilotoException(400,"Selecciona un período válido de hasta 31 días.");
+               b<a || b==DateTime.MaxValue.Date)
+                throw new PilotoException(400,"Selecciona fechas válidas y en orden.");
             Inicio=a; Fin=b.AddDays(1);
             Estado=Opcion(Estado,"todos",new[]{"todos","B","A","E","C","L","X"});
             Liquidacion=Opcion(Liquidacion,"no",new[]{"no","si","todas"});

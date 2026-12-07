@@ -20,8 +20,19 @@ internal static class PanelTests
         Check(new PilotoRuta{Estado="B"}.EstadoNombre=="Borrador" && new PilotoRuta{Estado="L"}.EstadoNombre=="Liquidada","Panel identifica nuevos estados");
         Check(PilotoPanelReglas.TamanoPagina==50,"Cada página admite hasta 50 resultados");
         Check(PilotoReglas.HoraEntregaGuatemala(new DateTime(2026,10,17,2,15,45,900,DateTimeKind.Utc))==new TimeSpan(20,15,45),"Hora de entrega usa Guatemala y segundos completos");
-        new PilotoPanelFiltro{Desde="2026-09-01",Hasta="2026-10-01",Liquidacion="todas"}.Validar(hoy);
-        Rechaza(()=>new PilotoPanelFiltro{Desde="2026-09-01",Hasta="2026-10-02"}.Validar(hoy),400);
+        foreach (var periodo in new[] {
+            new { Desde="2026-10-01", Hasta="2026-10-01", Inicio=new DateTime(2026,10,1), Fin=new DateTime(2026,10,2) },
+            new { Desde="2026-09-01", Hasta="2026-10-01", Inicio=new DateTime(2026,9,1), Fin=new DateTime(2026,10,2) },
+            new { Desde="2026-09-01", Hasta="2026-10-02", Inicio=new DateTime(2026,9,1), Fin=new DateTime(2026,10,3) },
+            new { Desde="2026-10-01", Hasta="2026-12-07", Inicio=new DateTime(2026,10,1), Fin=new DateTime(2026,12,8) },
+            new { Desde="2025-01-01", Hasta="2026-12-31", Inicio=new DateTime(2025,1,1), Fin=new DateTime(2027,1,1) }
+        }) {
+            var filtro=new PilotoPanelFiltro{Desde=periodo.Desde,Hasta=periodo.Hasta,Liquidacion="todas"};
+            filtro.Validar(hoy);
+            Check(filtro.Inicio==periodo.Inicio && filtro.Fin==periodo.Fin,"Incluye todo el período "+periodo.Desde+" a "+periodo.Hasta);
+        }
+        Rechaza(()=>new PilotoPanelFiltro{Desde="2026-02-30",Hasta="2026-03-01"}.Validar(hoy),400);
+        Rechaza(()=>new PilotoPanelFiltro{Desde="9999-12-30",Hasta="9999-12-31"}.Validar(hoy),400);
         Rechaza(()=>new PilotoPanelFiltro{Desde="2026-09-30",Hasta="2026-09-29"}.Validar(hoy),400);
         Rechaza(()=>new PilotoPanelFiltro{Estado="E'; DROP"}.Validar(hoy),400);
         Rechaza(()=>new PilotoPanelFiltro{Pagina=0}.Validar(hoy),400);

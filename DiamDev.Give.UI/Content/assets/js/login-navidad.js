@@ -73,22 +73,15 @@
     }
 
     function animateGlow(glow) {
-        var style = window.getComputedStyle(glow);
-        var startX = parseFloat(style.getPropertyValue('--glow-x'));
-        var startY = parseFloat(style.getPropertyValue('--glow-y'));
         var driftRange = 14;
-        var left = Math.max(8, startX - driftRange);
-        var right = Math.min(92, startX + driftRange);
-        var top = Math.max(13, startY - driftRange);
-        var bottom = Math.min(88, startY + driftRange);
         var movement;
 
         function move(x, y) {
             var nextX;
             var nextY;
             do {
-                nextX = randomBetween(left, right);
-                nextY = randomBetween(top, bottom);
+                nextX = randomBetween(-driftRange, driftRange);
+                nextY = randomBetween(-driftRange, driftRange);
             } while (Math.hypot(nextX - x, nextY - y) < 8);
 
             movement = glow.animate([
@@ -112,7 +105,7 @@
                     movement = null;
                 }
             } else if (!movement) {
-                move(startX, startY);
+                move(0, 0);
             }
         }
 

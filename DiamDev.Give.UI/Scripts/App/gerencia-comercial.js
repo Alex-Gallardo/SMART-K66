@@ -4,7 +4,7 @@
     if (!root) return;
     var byId = function (id) { return document.getElementById(id); };
     var state = { type: "ventas", page: 1, size: 25, total: 0, listRequest: 0, summaryRequest: 0, trendCurrency: "GTQ", trendDay: null, trendData: null };
-    var companies = ["BOLIK", "FAES", "GRACO"];
+    var companies = ["BOLIK", "FAES", "GRACO"], accessAgents = [];
     var currency = function (value, code) { return (code || "GTQ") + " " + Number(value || 0).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
     var integer = function (value) { return Number(value || 0).toLocaleString("es-GT"); };
     var dateInput = function (date) { return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); };
@@ -23,6 +23,7 @@
 
     function params(extra) {
         var p = new URLSearchParams({ empresa: byId("gc-empresa").value, desde: byId("gc-desde").value, hasta: byId("gc-hasta").value, moneda: byId("gc-moneda").value, estado: byId("gc-estado").value, agente: byId("gc-agente").value.trim(), cliente: byId("gc-cliente").value.trim() });
+        var key = byId("gc-agente").value.split("|"); if (key.length === 2) { p.set("empresa",key[0]); p.set("agente",key[1]); }
         Object.keys(extra || {}).forEach(function (key) { p.set(key, extra[key]); });
         return p;
     }
@@ -49,14 +50,14 @@
         var box = byId("gc-kpis"); box.replaceChildren();
         box.appendChild(kpi("Ventas netas (GTQ)", currency(sum(gtq, "Neto"), "GTQ"), "Facturas menos notas de crédito", "green"));
         box.appendChild(kpi("Ventas netas (USD)", currency(sum(usd, "Neto"), "USD"), "Sin convertir", ""));
-        box.appendChild(kpi("Cobros SAP (GTQ)", currency(sum(cobros.filter(function (v) { return v.Moneda === "GTQ"; }), "Monto"), "GTQ"), "Pagos recibidos en el período", "green"));
+        box.appendChild(kpi("Cobros SAP (GTQ)", currency(sum(cobros.filter(function (v) { return v.Moneda === "GTQ"; }), "Monto"), "GTQ"), "Pagos del período en la cartera asignada actual", "green"));
         box.appendChild(kpi("Cobros SAP (USD)", currency(sum(cobros.filter(function (v) { return v.Moneda === "USD"; }), "Monto"), "USD"), "No se suman a ventas", ""));
         box.appendChild(kpi("Facturas del período", integer(sum(ventas, "Facturas")), "Notas de crédito: " + integer(sum(ventas, "NotasCredito")), "violet"));
         box.appendChild(kpi("Pedidos SAP del período", integer(sum(catalogos, "PedidosPeriodo")), "Documentos creados durante el rango", "amber"));
         box.appendChild(kpi("Pedidos SAP abiertos", integer(sum(catalogos, "PedidosAbiertos")), "Estado actual en SAP", "amber"));
-        box.appendChild(kpi("Clientes SAP", integer(sum(catalogos, "Clientes")), "Catálogo de las empresas seleccionadas", ""));
-        // box.appendChild(kpi("Productos SAP", integer(sum(catalogos, "Productos")), "Catálogo completo, incluidos inactivos", "green"));
-        box.appendChild(kpi("Agentes SAP", integer(sum(catalogos, "Agentes")), "Catálogo completo, incluidos inactivos", "violet"));
+        box.appendChild(kpi("Clientes SAP", integer(sum(catalogos, "Clientes")), "Cartera de los agentes vinculados", ""));
+        // box.appendChild(kpi("Productos SAP", integer(sum(catalogos, "Productos")), "Agentes vinculados, incluidos inactivos", "green"));
+        box.appendChild(kpi("Agentes SAP", integer(sum(catalogos, "Agentes")), "Agentes vinculados, incluidos inactivos", "violet"));
         box.appendChild(kpi("Pedidos pendientes", integer(sum(sql, "Pendientes")), integer(sum(sql, "Pedidos")) + " pedidos durante el período", "amber"));
         var extraCodes = Array.from(new Set(ventas.concat(cobros).map(function (x) { return x.Moneda; }).filter(function (x) { return x && x !== "GTQ" && x !== "USD"; }))).sort();
         extraCodes.forEach(function (code) {
@@ -195,6 +196,7 @@
     }
 
     async function loadSummary(force) {
+        if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         var request = ++state.summaryRequest;
         byId("gc-updated").textContent = "Actualizando…";
         try {
@@ -231,6 +233,7 @@
         byId("gc-agente").value = ""; byId("gc-cliente").value = "";
     }
     async function loadTable() {
+        if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         if (root.querySelector('[data-type="' + state.type + '"][data-unavailable]')) return;
         var request = ++state.listRequest, body = byId("gc-rows"); body.replaceChildren();
         var tr = create("tr"), td = create("td", "gc-empty", "Cargando registros…"); td.colSpan = 11; tr.appendChild(td); body.appendChild(tr);
@@ -296,6 +299,7 @@
     function closeDetail() { byId("gc-modal").hidden = true; document.body.style.overflow = ""; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
 
     async function exportTable() {
+        if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         if (root.querySelector('[data-type="' + state.type + '"][data-unavailable]')) return;
         var button = byId("gc-export"); button.disabled = true; button.textContent = "Preparando Excel…";
         try {
@@ -330,5 +334,32 @@
     byId("gc-export").addEventListener("click", exportTable);
     byId("gc-modal").addEventListener("click", function (event) { if (event.target.getAttribute("data-close") === "true") closeDetail(); });
     document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !byId("gc-modal").hidden) closeDetail(); });
-    setPeriod("month"); configureAdvanced(); loadSummary(); loadTable();
+    function updateAccessAgents() {
+        if (!accessAgents.length) return;
+        var company = byId("gc-empresa").value, select = byId("gc-agente");
+        select.replaceChildren(create("option","","Todos mis agentes"));
+        select.firstChild.value="";
+        accessAgents.filter(function(a){return !company || a.company===company;}).forEach(function(a){
+            var option=create("option","",a.agent+" · "+a.company+" · "+a.agentCode); option.value=a.agentKey;select.appendChild(option);
+        });
+    }
+    async function initializeAccess() {
+        if (!root.getAttribute("data-alcance")) { loadSummary(); loadTable(); return; }
+        try {
+            var scope=await json(root.getAttribute("data-alcance"));
+            if (!scope.puedeConsultar) throw new Error("Sin agentes válidos asignados en Usuario_Empresa. Solicite la revisión de sus vínculos.");
+            companies=scope.empresas;accessAgents=scope.agentes;
+            ["gc-empresa","gc-advance-company"].forEach(function(id){
+                var select=byId(id), previous=select.value;select.replaceChildren();
+                if (id==="gc-empresa" && companies.length>1) { var all=create("option","","Todas mis empresas");all.value="";select.appendChild(all); }
+                companies.forEach(function(c){var option=create("option","",c);option.value=c;select.appendChild(option);});
+                if (companies.indexOf(previous)!==-1) select.value=previous;
+            });
+            updateAccessAgents();byId("gc-empresa").addEventListener("change",updateAccessAgents);
+            byId("gc-access-scope").textContent="Alcance: "+accessAgents.length+" agente(s) vinculado(s) a su usuario."+(scope.advertencia?" "+scope.advertencia:"");
+            root.setAttribute("data-access-state","ready");root.dispatchEvent(new Event("gc-access-ready"));
+            loadSummary();loadTable();
+        } catch(e) { root.setAttribute("data-access-state","denied");byId("gc-access-scope").textContent=e.message;alertMessage(e.message,true); }
+    }
+    setPeriod("month"); configureAdvanced(); initializeAccess();
 }());

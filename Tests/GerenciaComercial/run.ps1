@@ -37,9 +37,23 @@ namespace DiamDev.Give.DAL {
 '@ | Set-Content -LiteralPath $hanaStub -Encoding UTF8
 @'
 namespace DiamDev.Give.UI.App_Start {
-    public static class CustomHelper { public static void setTitle(string a, string b) {} }
+    public static class CustomHelper { public static void setTitle(string a, string b) {} public static long UsuarioId = 1; public static long getUserId() { return UsuarioId; } }
 }
 namespace DiamDev.Give.BLL {
+    public class UsuarioEmpresaBL {
+        public static readonly System.Collections.Generic.Dictionary<long,System.Collections.Generic.List<DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario>> Asignaciones =
+            new System.Collections.Generic.Dictionary<long,System.Collections.Generic.List<DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario>> {
+                {1,new System.Collections.Generic.List<DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario> {
+                    new DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705001L,Codigo="2-Agente BOLIK"},
+                    new DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705003L,Codigo="1-Agente FAES"},
+                    new DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705003L,Codigo="2-Gerencia"},
+                    new DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705004L,Codigo="2-Agente GRACO"}
+                }}
+            };
+        public System.Collections.Generic.List<DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario> ObtenerPorUsuarioId(long usuarioId) {
+            return Asignaciones.ContainsKey(usuarioId) ? Asignaciones[usuarioId] : new System.Collections.Generic.List<DiamDev.Give.DAL.GerenciaComercialDA.VinculoUsuario>();
+        }
+    }
     public class RolBL {
         public static bool Permitido;
         public static string UltimoPermiso;
@@ -60,7 +74,7 @@ $exe = Join-Path $testDir 'GerenciaComercialTests.exe'
 <add key="HanaSchema.GRACO" value="SBO_GRACO" />
 </appSettings></configuration>
 '@ | Set-Content -LiteralPath ($exe + '.config') -Encoding UTF8
-& $csc /nologo /target:library "/out:$dal" /r:System.Core.dll /r:System.Data.dll /r:System.Configuration.dll (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAnalisisDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAvancesDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAnalyticsDA.cs') $hanaStub
+& $csc /nologo /target:library "/out:$dal" /r:System.Core.dll /r:System.Data.dll /r:System.Configuration.dll (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAlcanceDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAnalisisDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAvancesDA.cs') (Join-Path $project 'DiamDev.Give.DAL\GerenciaComercialAnalyticsDA.cs') $hanaStub
 if ($LASTEXITCODE -ne 0) { throw 'No compiló la capa de datos.' }
 & $csc /nologo /target:library "/out:$ui" /r:System.Core.dll /r:System.Data.dll /r:System.Drawing.dll /r:System.Web.dll "/r:$dal" "/r:$mvc" "/r:$epplus" (Join-Path $project 'DiamDev.Give.UI\Controllers\GerenciaComercialController.cs') (Join-Path $project 'DiamDev.Give.UI\Controllers\GerenciaComercialAnalyticsController.cs') (Join-Path $project 'DiamDev.Give.UI\Controllers\GerenciaComercialAvancesPdf.cs') (Join-Path $project 'DiamDev.Give.UI\App_Start\PermisoAttribute.cs') $uiStub
 if ($LASTEXITCODE -ne 0) { throw 'No compiló el controlador.' }

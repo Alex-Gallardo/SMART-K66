@@ -8,6 +8,7 @@ using System.Text;
 using System.Web;
 using System.Web.Mvc;
 using DiamDev.Give.DAL;
+using DiamDev.Give.BLL;
 using DiamDev.Give.UI.App_Start;
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
@@ -19,7 +20,38 @@ namespace DiamDev.Give.UI.Controllers
     [Permiso("Control.GerenciaComercial.Ver")]
     public sealed partial class GerenciaComercialController : Controller
     {
-        private readonly GerenciaComercialDA _datos = new GerenciaComercialDA();
+        private GerenciaComercialDA _datosUsuario;
+        private GerenciaComercialDA _datos {
+            get {
+                if (_datosUsuario == null) {
+                    long usuarioId = CustomHelper.getUserId();
+                    if (usuarioId <= 0) throw new UnauthorizedAccessException("No se pudo identificar al usuario autenticado.");
+                    var asignaciones = new UsuarioEmpresaBL().ObtenerPorUsuarioId(usuarioId);
+                    var vinculos = asignaciones.Select(a => new GerenciaComercialDA.VinculoUsuario { EmpresaId=a.EmpresaId,Codigo=a.Codigo });
+                    _datosUsuario = new GerenciaComercialDA(GerenciaComercialDA.ResolverAsignaciones(vinculos));
+                }
+                return _datosUsuario;
+            }
+        }
+        private GerenciaComercialDA.Filtro AutorizarFiltro(GerenciaComercialDA.Filtro f)
+        {
+            _datos.ValidarAgente(f.Empresa,f.Agente);
+            return f;
+        }
+        [HttpGet]
+        public ActionResult Alcance()
+        {
+            Response.Cache.SetNoStore();
+            try {
+                var agentes = _datos.AgentesAutorizados;
+                return JsonGrande(new {
+                    puedeConsultar=agentes.Count>0,
+                    empresas=agentes.Select(a=>a.Empresa).Distinct().ToArray(),
+                    agentes=agentes.Select(a=>new { company=a.Empresa,agentCode=a.CodigoSap.ToString(CultureInfo.InvariantCulture),agentKey=a.Clave,agent=a.Nombre }),
+                    advertencia=_datos.AsignacionesInvalidas>0 ? "Algunas asignaciones de Usuario_Empresa tienen empresa o código SAP inválido. Solicite su revisión." : null
+                });
+            } catch (Exception ex) { return Error(ex); }
+        }
         private const int MaximoExportacion = 10000;
         private static readonly string[] Tipos = { "ventas", "pedidos", "clientes", "agentes", "pedidosSql", "agentesSql" };
 
@@ -84,6 +116,7 @@ namespace DiamDev.Give.UI.Controllers
 
         private ActionResult Error(Exception ex)
         {
+            if (ex is UnauthorizedAccessException) { Response.StatusCode = 403; return JsonGrande(new { error = ex.Message }); }
             if (ex is ArgumentException) { Response.StatusCode = 400; return JsonGrande(new { error = ex.Message }); }
             Trace.TraceError("[GerenciaComercial] {0}", ex);
             Response.StatusCode = 503;
@@ -108,7 +141,8 @@ namespace DiamDev.Give.UI.Controllers
             try
             {
                 var f = FiltroValido(empresa, desde, hasta, "", moneda, 1, 20);
-                string cacheKey = "GerenciaComercial|" + f.Empresa + "|" + f.Desde.ToString("yyyyMMdd") + "|" + f.Hasta.ToString("yyyyMMdd") + "|" + f.Moneda;
+                AutorizarFiltro(f);
+                string cacheKey = "GerenciaComercial|v2|" + CustomHelper.getUserId() + "|" + _datos.HuellaAlcance + "|" + f.Empresa + "|" + f.Desde.ToString("yyyyMMdd") + "|" + f.Hasta.ToString("yyyyMMdd") + "|" + f.Moneda;
                 var cached = HttpRuntime.Cache[cacheKey];
                 if (!forzar && cached != null) return JsonGrande(cached);
                 var ventas = new List<Dictionary<string, object>>();
@@ -118,7 +152,7 @@ namespace DiamDev.Give.UI.Controllers
                 var agentes = new List<Dictionary<string, object>>();
                 var clientes = new List<Dictionary<string, object>>();
                 var advertencias = new List<string>();
-                foreach (var e in (f.Empresa == "" ? new[] { "BOLIK", "FAES", "GRACO" } : new[] { f.Empresa }))
+                foreach (var e in (f.Empresa == "" ? _datos.AgentesAutorizados.Select(a=>a.Empresa).Distinct() : new[] { f.Empresa }))
                 {
                     var fEmpresa = new GerenciaComercialDA.Filtro { Empresa = e, Desde = f.Desde, Hasta = f.Hasta, Moneda = f.Moneda, Buscar = "", Pagina = 1, Tamano = 20 };
                     AgregarSap(() => _datos.VentasDiarias(fEmpresa), ventas, advertencias, "Ventas", e);
@@ -141,6 +175,7 @@ namespace DiamDev.Give.UI.Controllers
 
         private GerenciaComercialDA.PaginaDatos Consultar(string tipo, GerenciaComercialDA.Filtro f)
         {
+            AutorizarFiltro(f);
             if (!Tipos.Contains(tipo)) throw new ArgumentException("Seleccione una tabla válida.");
             return tipo.EndsWith("Sql", StringComparison.Ordinal) ? _datos.ListarSql(tipo, f) : _datos.ListarSap(tipo, f);
         }
@@ -166,6 +201,7 @@ namespace DiamDev.Give.UI.Controllers
             {
                 var f = FiltroValido(empresa, null, null, null, null, 1, 1);
                 if (f.Empresa == "" || string.IsNullOrWhiteSpace(codigo) || !Tipos.Contains(tipo)) throw new ArgumentException("Detalle inválido.");
+                _datos.ValidarEmpresa(f.Empresa);
                 var tablas = tipo.EndsWith("Sql", StringComparison.Ordinal)
                     ? _datos.DetalleSql(tipo, f.Empresa, codigo)
                     : _datos.DetalleSap(tipo == "ventas" && documento == "nota" ? "notas" : tipo, f.Empresa, codigo);
@@ -279,6 +315,7 @@ namespace DiamDev.Give.UI.Controllers
             {
                 DimensionValida(dimension);
                 var f = FiltroValido(empresa, desde, hasta, buscar, moneda, pagina, Math.Min(tamano, 1000));
+                AutorizarFiltro(f);
                 ValidarComparacion(f);
                 var datos = _datos.Comparar(dimension, f, orden);
                 string advertencia = null;
@@ -327,6 +364,7 @@ namespace DiamDev.Give.UI.Controllers
                 if (empresa != "BOLIK" && empresa != "FAES" && empresa != "GRACO") throw new ArgumentException("Seleccione una empresa.");
                 if (moneda != "GTQ" && moneda != "USD") throw new ArgumentException("Seleccione GTQ o USD.");
                 var periodos = PeriodosAvance(rangos);
+                _datos.ValidarEmpresa(empresa);
                 var datos = _datos.AvancesAgentes(empresa, moneda, periodos);
                 string advertencia = null;
                 try { Clasificar(datos.Ventas, _datos.OperadoresComerciales()); }
@@ -361,6 +399,7 @@ namespace DiamDev.Give.UI.Controllers
                 if (empresa != "BOLIK" && empresa != "FAES" && empresa != "GRACO") throw new ArgumentException("Seleccione una empresa.");
                 if (moneda != "GTQ" && moneda != "USD") throw new ArgumentException("Seleccione GTQ o USD.");
                 var periodos = PeriodosAvance(rangos);
+                _datos.ValidarEmpresa(empresa);
                 var datos = _datos.AvancesAgentes(empresa, moneda, periodos);
                 if (datos.Ventas.Rows.Count > MaximoExportacion) return new HttpStatusCodeResult(400, "La exportación supera 10,000 filas de origen.");
                 try { Clasificar(datos.Ventas, _datos.OperadoresComerciales()); }
@@ -453,6 +492,7 @@ namespace DiamDev.Give.UI.Controllers
                 if (empresa != "BOLIK" && empresa != "FAES" && empresa != "GRACO") throw new ArgumentException("Seleccione una empresa.");
                 if (moneda != "GTQ" && moneda != "USD") throw new ArgumentException("Seleccione GTQ o USD.");
                 var periodos = PeriodosAvance(rangos);
+                _datos.ValidarEmpresa(empresa);
                 var datos = _datos.AvancesAgentes(empresa, moneda, periodos);
                 if (datos.Ventas.Rows.Count > MaximoExportacion) return new HttpStatusCodeResult(400, "El informe supera 10,000 filas de origen.");
                 try { Clasificar(datos.Ventas, _datos.OperadoresComerciales()); }
@@ -486,6 +526,7 @@ namespace DiamDev.Give.UI.Controllers
             {
                 DimensionValida(dimension);
                 var f = FiltroValido(empresa, desde, hasta, buscar, moneda, 1, MaximoExportacion);
+                AutorizarFiltro(f);
                 ValidarComparacion(f);
                 var datos = _datos.Comparar(dimension, f, orden);
                 if (datos.Total > MaximoExportacion) return new HttpStatusCodeResult(400, "La exportación supera 10,000 filas. Aplique filtros.");

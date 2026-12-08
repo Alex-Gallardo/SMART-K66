@@ -6,16 +6,18 @@ Ruta: `/GerenciaComercial`. El menú y todos los endpoints del controlador exige
 
 ## Fuentes y alcance
 
+Todo el módulo se limita a los agentes del usuario autenticado en Usuario_Empresa. Esta regla también cubre este panel operativo, sus detalles, históricos, avances y exportaciones. Consultar la [definición vigente del alcance](GerenciaComercialAnalytics.md#alcance-por-usuario_empresa). Los catálogos y resultados descritos a continuación se entienden dentro de ese conjunto autorizado.
+
 | Sección | Fuente | Tablas | Alcance |
 | --- | --- | --- | --- |
 | Ventas netas | SAP HANA | `OINV`, `ORIN` | Facturas vigentes menos notas de crédito vigentes por fecha de documento y moneda. |
-| Cobros | SAP HANA | `ORCT` | Pagos no cancelados por fecha de documento; se muestran separados de las ventas. |
+| Cobros | SAP HANA | `ORCT`, `OCRD` | Pagos no cancelados de la cartera actualmente asignada, por fecha de documento; se muestran separados de las ventas. |
 | Pedidos | SAP HANA | `ORDR` | Creados en el período y abiertos actualmente, excluyendo cancelados. |
 | Productos más vendidos | SAP HANA | `INV1`, `RIN1`, `OINV`, `ORIN` | Cantidad facturada menos cantidad acreditada por empresa y código. |
 | Agentes y clientes destacados | SAP HANA | `OSLP`, `OINV`, `ORIN` | Ventas netas por empresa y moneda. |
-| Catálogos y perfiles | SAP HANA | `OCRD`, `OITM`, `OSLP`, `OITB`, `CRD1`, `OCPR`, `OITW`, `ITM1` | Todos los agentes, clientes y productos, incluidos inactivos. El detalle muestra campos de SAP y hasta 100 registros relacionados. |
+| Catálogos y perfiles | SAP HANA | `OCRD`, `OITM`, `OSLP`, `OITB`, `CRD1`, `OCPR`, `OITW`, `ITM1` | Agentes vinculados, cartera asignada y artículos de facturas autorizadas, incluidos inactivos. El detalle verifica pertenencia antes de mostrar hasta 100 registros relacionados. |
 | Catálogos y pedidos K66 | SQL Server | `Cliente`, `Producto`, `Vendedor`, `Pedido_K66`, `Pedido_Detalle_K66` | Datos locales separados de SAP para evitar duplicar ventas o pedidos sincronizados. |
-| Clasificación de agentes | SQL Server + SAP HANA | `Usuario_Empresa`, `OSLP` | El prefijo numérico de `Usuario_Empresa.Codigo` se contrasta con `OSLP.SlpCode` dentro de la empresa. Los nombres exactos Sala de Ventas, Gerencia y Exportaciones forman los frentes; el resto se muestra como agente comercial. Si SQL no responde, se usa el nombre SAP y se avisa. |
+| Clasificación de agentes | SQL Server + SAP HANA | `Usuario_Empresa`, `OSLP` | Se utilizan los vínculos del usuario actual por empresa y código SAP. Los nombres exactos Sala de Ventas, Gerencia y Exportaciones forman los frentes; el resto se muestra como agente comercial. Un fallo al obtener las asignaciones bloquea la consulta comercial. |
 
 Las tres empresas se resuelven mediante las claves existentes `HanaSchema.BOLIK`, `HanaSchema.FAES` y `HanaSchema.GRACO`. FAES usa el schema configurado en el entorno. Los identificadores de empresa de SQL se limitan a Bolik, Faes y Graco.
 

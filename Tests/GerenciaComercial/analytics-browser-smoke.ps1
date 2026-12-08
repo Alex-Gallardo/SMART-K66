@@ -23,7 +23,12 @@ window.fetch=async function(address){
  if(window.failNext){window.failNext=false;return {ok:false,redirected:false,json:async()=>({error:'Error de prueba'})};}
  let data;
  if(window.emptyNext&&u.pathname.includes('Detalle')){window.emptyNext=false;return {ok:true,redirected:false,json:async()=>({rows:[],total:0})};}
- if(u.pathname.includes('Panel'))data={general:[{company:'FAES',type:'LOCAL',current:150000000.25,previous:100000000.50},{company:'BOLIK',type:'LOCAL',current:40000000,previous:80000000}],agentes:agents,productos:[product],tendencia:trend,conteos:counts,actualizado:'Prueba local'};
+ if(u.pathname.includes('Alcance')){
+   if(window.accessCase==='error')return {ok:false,redirected:false,json:async()=>({error:'No se pudieron validar los vínculos'})};
+   const assigned=window.accessCase==='none'?[]:String(window.accessCase).startsWith('single')?[agents[0]]:agents;
+   data={puedeConsultar:assigned.length>0,empresas:[...new Set(assigned.map(a=>a.company))],agentes:assigned};
+ }
+ else if(u.pathname.includes('Panel'))data={general:[{company:'FAES',type:'LOCAL',current:150000000.25,previous:100000000.50},{company:'BOLIK',type:'LOCAL',current:40000000,previous:80000000}],agentes:agents,productos:[product],tendencia:trend,conteos:counts,actualizado:'Prueba local'};
  else if(u.pathname.includes('Familias')){
    if(window.familyFailure){window.familyFailure=false;return {ok:false,redirected:false,json:async()=>({error:'Catálogo no disponible'})};}
    data={rows:window.emptyFamilies?[]:[{code:105,name:'PT Empaques'},{code:106,name:'PT Bolsas <seguras>'}]};
@@ -50,6 +55,20 @@ $smoke = @'
  const check=(ok,message)=>{if(!ok)throw Error(message);};
  try{
  await wait();
+ if(window.accessCase){
+   if(window.accessCase==='none'||window.accessCase==='error'){
+     check(document.querySelector('#applyBtn').disabled&&document.querySelector('#exportBtn').disabled&&document.querySelector('#dashboardView').hidden,'Sin vínculos no habilita consultas ni muestra ceros como resultados');
+     check(!window.calls.some(u=>/Panel|Detalle|Perfil/.test(u.pathname)),'Sin vínculos o error no consulta fuentes');
+     check(document.querySelector('#accessScope').textContent.includes(window.accessCase==='none'?'Sin agentes':'validar'),'Estado de alcance claro');
+   }else{
+     check(document.querySelector('[data-company="BOLIK"]').hidden&&document.querySelector('[data-company="GRACO"]').hidden,'Empresas ajenas ocultas');
+     check(document.querySelector('[data-company="FAES"]').classList.contains('selected'),'Única empresa seleccionada');
+     document.querySelector('[data-view="perfil-agente"]').click();await wait();
+     check(document.querySelector('#profileAgent').value==='FAES|1'&&document.querySelector('#profileAgent').options.length===2,'Único agente seleccionado automáticamente');
+     check(window.calls.filter(u=>u.pathname.includes('Perfil')).every(u=>u.searchParams.get('agente')==='FAES|1'&&u.searchParams.get('empresa')==='FAES'),'El perfil usa la asignación individual');
+   }
+   document.body.setAttribute('data-smoke','PASS');return;
+ }
  check(document.querySelector('#trendChart svg'),'Gráfica inicial');
  check(getComputedStyle(document.querySelector('.gca')).color==='rgb(15, 23, 42)','Texto del tema claro');
  check(getComputedStyle(document.querySelector('.gca-kpi')).backgroundColor==='rgb(255, 255, 255)','KPI blanco');

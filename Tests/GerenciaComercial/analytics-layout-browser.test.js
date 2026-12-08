@@ -21,7 +21,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
         const pending=new Map();let serial=0;
         socket.onmessage=event=>{const data=JSON.parse(event.data);if(pending.has(data.id)){const {resolve,reject}=pending.get(data.id);pending.delete(data.id);data.error?reject(Error(data.error.message)):resolve(data.result);}};
         const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++serial;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params,sessionId}));});
-        const cases=[{width:1440,compact:false,zoom:100},{width:1366,compact:true,zoom:100},{width:1024,compact:false,zoom:100},{width:768,compact:false,zoom:100},{width:390,compact:false,zoom:100},{width:1440,compact:false,zoom:125}];
+        const cases=process.argv.includes("--access-only")?[]:[{width:1440,compact:false,zoom:100},{width:1366,compact:true,zoom:100},{width:1024,compact:false,zoom:100},{width:768,compact:false,zoom:100},{width:390,compact:false,zoom:100},{width:1440,compact:false,zoom:125}];
         for(const c of cases) {
             const {targetId}=await send("Target.createTarget",{url:"about:blank"});
             const {sessionId}=await send("Target.attachToTarget",{targetId,flatten:true});
@@ -81,6 +81,25 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             fs.writeFileSync(path.join(outputDir,stem+"-familias-bolik.png"),Buffer.from(familiesScreen.data,"base64"));
             await send("Target.closeTarget",{targetId});
             process.stdout.write("OK layout: "+stem+" · siete vistas, controles, contraste y geometría.\n");
+        }
+        for(const accessCase of ["single","none","error"]){
+            const {targetId}=await send("Target.createTarget",{url:"about:blank"});
+            const {sessionId}=await send("Target.attachToTarget",{targetId,flatten:true});
+            await send("Page.enable",{},sessionId);
+            await send("Emulation.setDeviceMetricsOverride",{width:390,height:1100,deviceScaleFactor:1,mobile:false},sessionId);
+            await send("Page.addScriptToEvaluateOnNewDocument",{source:"window.layoutCase={width:390,compact:false,zoom:100};window.accessCase="+JSON.stringify(accessCase)+";"},sessionId);
+            await send("Page.navigate",{url:pathToFileURL(fixture).href},sessionId);
+            let result="";
+            for(let i=0;i<40;i++){
+                await timeout(250);
+                const checked=await send("Runtime.evaluate",{expression:"document.body && document.body.dataset.smoke",returnByValue:true},sessionId);
+                result=checked.result.value||"";if(result)break;
+            }
+            assert.equal(result,"PASS","Alcance "+accessCase+": "+result);
+            const screen=await send("Page.captureScreenshot",{format:"png"},sessionId);
+            fs.writeFileSync(path.join(outputDir,"alcance-"+accessCase+".png"),Buffer.from(screen.data,"base64"));
+            await send("Target.closeTarget",{targetId});
+            process.stdout.write("OK alcance: "+accessCase+"\n");
         }
     } finally {
         if(socket)socket.close();

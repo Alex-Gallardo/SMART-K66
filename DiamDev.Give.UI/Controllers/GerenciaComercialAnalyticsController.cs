@@ -90,6 +90,7 @@ namespace DiamDev.Give.UI.Controllers
                 AnalyticsTexto(agente,cliente,codigo,producto,orden);
                 if (!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(vista)) throw new ArgumentException("Vista inválida.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,moneda,pagina,Math.Min(100,tamano),buscar);
+                _datos.ValidarAgente(f.Empresa,agente,true);
                 if (!string.IsNullOrWhiteSpace(familias) && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al detalle de productos del perfil.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,false);
                 var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
@@ -105,6 +106,7 @@ namespace DiamDev.Give.UI.Controllers
                 AnalyticsTexto(agente);
                 if (string.IsNullOrWhiteSpace(agente)) throw new ArgumentException("Seleccione un agente.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,10);
+                _datos.ValidarAgente(f.Empresa,agente,true);
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,true);
                 return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes-ranking",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)) });
             } catch(Exception ex) { return Error(ex); }
@@ -118,6 +120,7 @@ namespace DiamDev.Give.UI.Controllers
                 var vistas = vista=="dashboard" ? new[] {"general","agentes","clientes","productos","producto-agente"} : vista=="perfil-agente" ? new[] {"agentes","clientes","producto-agente"} : new[] {vista};
                 if (vistas.Any(v=>!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(v))) throw new ArgumentException("Vista inválida.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,MaximoExportacion,buscar);
+                _datos.ValidarAgente(f.Empresa,agente,true);
                 if (!string.IsNullOrWhiteSpace(familias) && vista != "perfil-agente" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al perfil o a su detalle de productos.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,vista == "perfil-agente");
                 using(var paquete=new ExcelPackage()) {
@@ -128,7 +131,7 @@ namespace DiamDev.Give.UI.Controllers
                         var columnas=tabla.Columns.Cast<DataColumn>().Where(c=>!new[] {"rowNumber","total"}.Contains(c.ColumnName)).ToList();
                         hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+moneda;
                         hoja.Cells[2,1].Value=(empresa??"Todas")+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
-                        hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
+                        hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
                         if (vista == "perfil-agente" || seleccion != null) hoja.Cells[4,1].Value=CeldaSegura("Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion));
                         var etiquetas = new Dictionary<string,string> { {"company","Empresa"},{"agent","Agente"},{"agentCode","Código agente SAP"},{"agentKey","Empresa y agente"},{"code","Código"},{"name","Nombre"},{"unit","Unidad"},{"current","Venta actual"},{"previous","Venta anterior"},{"qtyCurrent","Cantidad actual"},{"qtyPrevious","Cantidad anterior"},{"diff","Diferencia"},{"growth","Variación %"},{"participation","Participación empresa %"},{"rank","Ranking"},{"indicator","Indicador"},{"type","Tipo"} };
                         for(int c=0;c<columnas.Count;c++) { string key=columnas[c].ColumnName; hoja.Cells[5,c+1].Value=etiquetas.ContainsKey(key)?etiquetas[key]:key; }

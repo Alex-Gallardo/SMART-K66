@@ -27,7 +27,7 @@ namespace DiamDev.Give.DAL
             return p.ToArray();
         }
 
-        private static string ParteComparativo(string dimension, string empresa)
+        private string ParteComparativo(string dimension, string empresa)
         {
             if (dimension != "agentes" && dimension != "clientes" && dimension != "productos") throw new ArgumentException("Dimensión inválida.");
             string s = Schema(empresa), e = "'" + empresa + "'";
@@ -42,11 +42,11 @@ namespace DiamDev.Give.DAL
                 string monto = dimension == "productos" ? "CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN L.\"LineTotal\" ELSE L.\"TotalFrgn\" END" : "CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN H.\"DocTotal\"-H.\"VatSum\" ELSE H.\"DocTotalFC\"-H.\"VatSumFC\" END";
                 string cantidad = dimension == "productos" ? "L.\"Quantity\"" : "0";
                 string filtroLinea = dimension == "productos" ? " AND L.\"ItemCode\" IS NOT NULL AND L.\"ItemCode\"<>''" : "";
-                return "SELECT " + e + " AS \"Empresa\", " + codigo + " AS \"Codigo\", " + nombre + " AS \"Nombre\", " + familia + " AS \"Familia\", CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END AS \"Moneda\", CASE WHEN H.\"DocDate\">=P.\"Desde\" AND H.\"DocDate\"<P.\"Hasta\" THEN 1 ELSE 0 END AS \"Periodo\", " + signo + " * " + monto + " AS \"Neto\", " + signo + " * " + cantidad + " AS \"Cantidad\" FROM " + s + ".\"" + tabla + "\" H" + joins + " CROSS JOIN P WHERE H.\"CANCELED\"='N' AND ((H.\"DocDate\">=P.\"Desde\" AND H.\"DocDate\"<P.\"Hasta\") OR (H.\"DocDate\">=P.\"AnteriorDesde\" AND H.\"DocDate\"<P.\"AnteriorHasta\")) AND (P.\"Moneda\"='' OR CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END=P.\"Moneda\")" + filtroLinea;
+                return "SELECT " + e + " AS \"Empresa\", " + codigo + " AS \"Codigo\", " + nombre + " AS \"Nombre\", " + familia + " AS \"Familia\", CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END AS \"Moneda\", CASE WHEN H.\"DocDate\">=P.\"Desde\" AND H.\"DocDate\"<P.\"Hasta\" THEN 1 ELSE 0 END AS \"Periodo\", " + signo + " * " + monto + " AS \"Neto\", " + signo + " * " + cantidad + " AS \"Cantidad\" FROM " + s + ".\"" + tabla + "\" H" + joins + " CROSS JOIN P WHERE " + PermisoSap(empresa,"H.\"SlpCode\"") + " AND H.\"CANCELED\"='N' AND ((H.\"DocDate\">=P.\"Desde\" AND H.\"DocDate\"<P.\"Hasta\") OR (H.\"DocDate\">=P.\"AnteriorDesde\" AND H.\"DocDate\"<P.\"AnteriorHasta\")) AND (P.\"Moneda\"='' OR CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END=P.\"Moneda\")" + filtroLinea;
             }));
         }
 
-        private static string ConsultaComparativa(string dimension, Filtro f)
+        private string ConsultaComparativa(string dimension, Filtro f)
         {
             string union = string.Join(" UNION ALL ", SeleccionarEmpresas(f.Empresa).Select(e => ParteComparativo(dimension, e)));
             string agrupado = "X AS (" + union + "), G AS (SELECT \"Empresa\", \"Codigo\", MAX(\"Nombre\") AS \"Nombre\", MAX(\"Familia\") AS \"Familia\", \"Moneda\", SUM(CASE WHEN \"Periodo\"=1 THEN \"Neto\" ELSE 0 END) AS \"Actual\", SUM(CASE WHEN \"Periodo\"=0 THEN \"Neto\" ELSE 0 END) AS \"Anterior\", SUM(CASE WHEN \"Periodo\"=1 THEN \"Cantidad\" ELSE 0 END) AS \"CantidadActual\", SUM(CASE WHEN \"Periodo\"=0 THEN \"Cantidad\" ELSE 0 END) AS \"CantidadAnterior\" FROM X GROUP BY \"Empresa\", \"Codigo\", \"Moneda\")";
@@ -68,28 +68,27 @@ namespace DiamDev.Give.DAL
             string seguro = ordenes.ContainsKey(orden ?? "") ? ordenes[orden] : ordenes["actual"];
             int primero = (f.Pagina - 1) * f.Tamano + 1;
             string sql = baseSql + "SELECT * FROM (SELECT R.*, COUNT(*) OVER () AS \"TotalFilas\", ROW_NUMBER() OVER (ORDER BY " + seguro + ", R.\"Empresa\", R.\"Moneda\", R.\"Codigo\") AS \"Fila\"" + filtrado + ") Z WHERE Z.\"Fila\">=? AND Z.\"Fila\"<=? ORDER BY Z.\"Fila\"";
-            var filas = HanaHelper.EjecutarConsulta(sql, ParametrosComparativos(f, primero, primero + f.Tamano - 1));
-            int total = filas.Rows.Count > 0 ? Convert.ToInt32(filas.Rows[0]["TotalFilas"]) : Convert.ToInt32(HanaHelper.EjecutarConsulta(baseSql + "SELECT COUNT(*) AS \"Total\"" + filtrado, ParametrosComparativos(f)).Rows[0][0]);
+            var filas = ConsultaHana(sql, ParametrosComparativos(f, primero, primero + f.Tamano - 1));
+            int total = filas.Rows.Count > 0 ? Convert.ToInt32(filas.Rows[0]["TotalFilas"]) : Convert.ToInt32(ConsultaHana(baseSql + "SELECT COUNT(*) AS \"Total\"" + filtrado, ParametrosComparativos(f)).Rows[0][0]);
             if (filas.Columns.Contains("TotalFilas")) filas.Columns.Remove("TotalFilas");
             return new PaginaDatos { Total = total, Filas = filas };
         }
 
         public DataTable OperadoresComerciales()
         {
-            using (var cn = AbrirSql())
-            using (var cmd = new SqlCommand("SELECT DISTINCT Empresa_Id AS EmpresaId, Codigo FROM dbo.Usuario_Empresa WHERE Empresa_Id IN (20210705001,20210705003,20210705004) AND Codigo IS NOT NULL", cn))
-            using (var adapter = new SqlDataAdapter(cmd))
-            {
-                var tabla = new DataTable();
-                adapter.Fill(tabla);
-                return tabla;
-            }
+            ExigirAlcance();
+            var tabla = new DataTable();
+            tabla.Columns.Add("EmpresaId",typeof(long)); tabla.Columns.Add("Codigo",typeof(string));
+            foreach (var a in _alcance) tabla.Rows.Add(EmpresaIds[a.Empresa],a.Operador);
+            return tabla;
         }
 
         public DataTable Historico(string dimension, Filtro f, string codigo)
         {
             if (dimension != "agentes" && dimension != "clientes" && dimension != "productos") throw new ArgumentException("Dimensión inválida.");
             if (string.IsNullOrWhiteSpace(f.Empresa) || string.IsNullOrWhiteSpace(codigo) || codigo.Length > 60) throw new ArgumentException("Seleccione empresa y código.");
+            ValidarEmpresa(f.Empresa);
+            if (dimension == "agentes") ValidarAgente(f.Empresa,codigo);
             string s = Schema(f.Empresa);
             string codigoCol = dimension == "agentes" ? "H.\"SlpCode\"" : dimension == "clientes" ? "H.\"CardCode\"" : "L.\"ItemCode\"";
             var partes = new[] { "OINV|INV1|1", "ORIN|RIN1|-1" }.Select(item =>
@@ -97,11 +96,11 @@ namespace DiamDev.Give.DAL
                 var x = item.Split('|');
                 string joins = dimension == "productos" ? " JOIN " + s + ".\"" + x[1] + "\" L ON L.\"DocEntry\"=H.\"DocEntry\"" : "";
                 string monto = dimension == "productos" ? "CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN L.\"LineTotal\" ELSE L.\"TotalFrgn\" END" : "CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN H.\"DocTotal\"-H.\"VatSum\" ELSE H.\"DocTotalFC\"-H.\"VatSumFC\" END";
-                return "SELECT TO_NVARCHAR(H.\"DocDate\", 'YYYY-MM') AS \"Mes\", CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END AS \"Moneda\", " + x[2] + " * " + monto + " AS \"Neto\", " + x[2] + " * " + (dimension == "productos" ? "L.\"Quantity\"" : "0") + " AS \"Cantidad\" FROM " + s + ".\"" + x[0] + "\" H" + joins + " CROSS JOIN P WHERE H.\"CANCELED\"='N' AND H.\"DocDate\">=P.\"Desde\" AND H.\"DocDate\"<P.\"Hasta\" AND TO_NVARCHAR(" + codigoCol + ")=P.\"Codigo\" AND (P.\"Moneda\"='' OR CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END=P.\"Moneda\")";
+                return "SELECT TO_NVARCHAR(H.\"DocDate\", 'YYYY-MM') AS \"Mes\", CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END AS \"Moneda\", " + x[2] + " * " + monto + " AS \"Neto\", " + x[2] + " * " + (dimension == "productos" ? "L.\"Quantity\"" : "0") + " AS \"Cantidad\" FROM " + s + ".\"" + x[0] + "\" H" + joins + " CROSS JOIN P WHERE " + PermisoSap(f.Empresa,"H.\"SlpCode\"") + " AND H.\"CANCELED\"='N' AND H.\"DocDate\">=P.\"Desde\" AND H.\"DocDate\"<P.\"Hasta\" AND TO_NVARCHAR(" + codigoCol + ")=P.\"Codigo\" AND (P.\"Moneda\"='' OR CASE WHEN H.\"DocCur\" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.\"DocCur\" END=P.\"Moneda\")";
             });
             var inicio = new DateTime(f.Hasta.Year, f.Hasta.Month, 1).AddYears(-5);
             string sql = "WITH P AS (SELECT ? AS \"Desde\", ? AS \"Hasta\", ? AS \"Codigo\", ? AS \"Moneda\" FROM DUMMY) SELECT X.\"Mes\", X.\"Moneda\", SUM(X.\"Neto\") AS \"Neto\", SUM(X.\"Cantidad\") AS \"Cantidad\" FROM (" + string.Join(" UNION ALL ", partes) + ") X GROUP BY X.\"Mes\", X.\"Moneda\" ORDER BY X.\"Mes\"";
-            return HanaHelper.EjecutarConsulta(sql, new[] { new OdbcParameter("desde", OdbcType.Date) { Value = inicio }, new OdbcParameter("hasta", OdbcType.Date) { Value = f.Hasta.Date.AddDays(1) }, new OdbcParameter("codigo", OdbcType.NVarChar) { Value = codigo }, new OdbcParameter("moneda", OdbcType.NVarChar) { Value = f.Moneda ?? "" } });
+            return ConsultaHana(sql, new[] { new OdbcParameter("desde", OdbcType.Date) { Value = inicio }, new OdbcParameter("hasta", OdbcType.Date) { Value = f.Hasta.Date.AddDays(1) }, new OdbcParameter("codigo", OdbcType.NVarChar) { Value = codigo }, new OdbcParameter("moneda", OdbcType.NVarChar) { Value = f.Moneda ?? "" } });
         }
     }
 }

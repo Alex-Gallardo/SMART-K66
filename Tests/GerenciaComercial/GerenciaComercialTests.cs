@@ -16,12 +16,15 @@ public static class GerenciaComercialTests
     private sealed class ContextoPrueba : HttpContextBase
     {
         private readonly IPrincipal _usuario;
-        public override HttpResponseBase Response { get { return new RespuestaPrueba(); } }
+        private readonly RespuestaPrueba _respuesta = new RespuestaPrueba();
+        public override HttpResponseBase Response { get { return _respuesta; } }
         public ContextoPrueba(string login) { _usuario = new GenericPrincipal(new GenericIdentity(login), new string[0]); }
         public override IPrincipal User { get { return _usuario; } set { } }
     }
     private sealed class CachePrueba : HttpCachePolicyBase { public override void SetNoStore() {} }
-    private sealed class RespuestaPrueba : HttpResponseBase { public override HttpCachePolicyBase Cache { get { return new CachePrueba(); } } }
+    private sealed class RespuestaPrueba : HttpResponseBase { public override int StatusCode { get; set; } public override HttpCachePolicyBase Cache { get { return new CachePrueba(); } } }
+    private static GerenciaComercialDA DatosPrueba() { return new GerenciaComercialDA(UsuarioEmpresaBL.Asignaciones[1]); }
+    private static System.Data.Odbc.OdbcParameter[] ParametrosComerciales(int i) { return HanaHelper.Parametros[i].Where(p=>!p.ParameterName.StartsWith("gc")).ToArray(); }
     private static int _passed;
     private static object Invoke(string name, params object[] args)
     {
@@ -74,7 +77,7 @@ public static class GerenciaComercialTests
         RolBL.Permitido = true;
         Check((bool)autorizar.Invoke(permiso, new object[] { new ContextoPrueba("gerencia") }) && RolBL.UltimoPermiso == "Control.GerenciaComercial.Ver", "El acceso debe consultar el permiso comercial exacto.");
 
-        var sqlVentas = (string)typeof(GerenciaComercialDA).GetMethod("ParteSap", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { "ventas", "FAES" });
+        var sqlVentas = (string)typeof(GerenciaComercialDA).GetMethod("ParteSap", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(DatosPrueba(), new object[] { "ventas", "FAES" });
         Check(sqlVentas.Contains("\"SBOESCOCESA\".\"OINV\"") && sqlVentas.Contains("\"SBOESCOCESA\".\"ORIN\""), "FAES debe consultar facturas y notas de crédito en su schema configurado.");
         Check(sqlVentas.Contains("'QTZ','Q','GTQ'") && sqlVentas.Contains("'GTQ' ELSE"), "La moneda local SAP debe normalizarse a GTQ.");
         Check(sqlVentas.Contains("-1 * CASE"), "Las notas de crédito deben descontarse de las ventas.");
@@ -84,26 +87,26 @@ public static class GerenciaComercialTests
         Check(Array.IndexOf(types, "ventas") >= 0 && Array.IndexOf(types, "clientes") >= 0, "Las secciones activas deben permanecer disponibles.");
 
         HanaHelper.Consultas.Clear();
-        new GerenciaComercialDA().DetalleSap("ventas", "FAES", "123");
+        DatosPrueba().DetalleSap("ventas", "FAES", "123");
         Check(HanaHelper.Consultas.Count == 2, "El detalle de ventas debe consultar encabezado y productos.");
         Check(HanaHelper.Consultas[0].Contains("\"SBOESCOCESA\".\"OINV\"") && HanaHelper.Consultas[1].Contains("\"SBOESCOCESA\".\"INV1\""), "La factura debe usar el esquema y tablas SAP correctos.");
         Check(!HanaHelper.Consultas[0].Contains("SELECT *") && !HanaHelper.Consultas[1].Contains("SELECT *"), "El detalle de ventas no debe devolver todas las columnas técnicas SAP.");
         Check(HanaHelper.Consultas[0].Contains("\"Subtotal\"") && HanaHelper.Consultas[0].Contains("\"Cliente\"") && HanaHelper.Consultas[1].Contains("\"PrecioUnitario\""), "El detalle debe conservar importes y datos comerciales útiles.");
         HanaHelper.Consultas.Clear();
-        new GerenciaComercialDA().DetalleSap("notas", "BOLIK", "456");
+        DatosPrueba().DetalleSap("notas", "BOLIK", "456");
         Check(HanaHelper.Consultas[0].Contains("\"ORIN\"") && HanaHelper.Consultas[1].Contains("\"RIN1\""), "Las notas de crédito deben consultar sus propias tablas.");
         HanaHelper.Consultas.Clear();
-        new GerenciaComercialDA().Comparar("agentes", valid, "caida");
+        DatosPrueba().Comparar("agentes", valid, "caida");
         Check(HanaHelper.Consultas.Count == 1 && HanaHelper.Consultas[0].Contains("\"OINV\"") && HanaHelper.Consultas[0].Contains("\"ORIN\""), "El comparativo debe contar y paginar facturas menos notas de crédito en una consulta.");
         Check(HanaHelper.Consultas[0].Contains("\"AnteriorDesde\"") && HanaHelper.Consultas[0].Contains("\"AnteriorHasta\""), "Debe comparar contra las mismas fechas del año anterior.");
         Check(HanaHelper.Consultas[0].Contains("PARTITION BY G.\"Empresa\", G.\"Moneda\"") && HanaHelper.Consultas[0].Contains("\"Participacion\""), "La participación debe usar el total de cada empresa y moneda antes de buscar.");
         Check(HanaHelper.Consultas[0].Contains("R.\"Delta\" ASC") && HanaHelper.Consultas[0].Contains("ROW_NUMBER()") && HanaHelper.Consultas[0].Contains("COUNT(*) OVER"), "La mayor caída debe ordenarse y paginarse en SAP.");
         HanaHelper.Consultas.Clear();
-        new GerenciaComercialDA().Comparar("productos", valid, "cantidad");
+        DatosPrueba().Comparar("productos", valid, "cantidad");
         Check(HanaHelper.Consultas[0].Contains("\"INV1\"") && HanaHelper.Consultas[0].Contains("\"RIN1\"") && HanaHelper.Consultas[0].Contains("\"TotalFrgn\""), "Productos deben usar líneas SAP en moneda de documento.");
         Check(HanaHelper.Consultas[0].Contains("D.\"TotalEmpresa\" FROM G LEFT JOIN D") && HanaHelper.Consultas[0].Contains("SUM(\"Monto\"*\"Signo\")"), "La participación de productos debe dividirse entre la venta neta completa de su empresa, no entre líneas.");
         HanaHelper.Consultas.Clear();
-        new GerenciaComercialDA().Historico("clientes", valid, "C001");
+        DatosPrueba().Historico("clientes", valid, "C001");
         Check(HanaHelper.Consultas[0].Contains("'YYYY-MM'") && HanaHelper.Consultas[0].Contains("P.\"Codigo\""), "El histórico individual debe agruparse por mes y filtrar el código.");
         Check((string)Invoke("Frente", "SALA DE VENTAS") == "Sala de Ventas" && (string)Invoke("Frente", "EXPORTACIÓN") == "Exportaciones", "Clasificación exacta de frentes comerciales.");
         var agentes = new DataTable(); agentes.Columns.Add("Empresa", typeof(string)); agentes.Columns.Add("Codigo", typeof(string)); agentes.Columns.Add("Nombre", typeof(string)); agentes.Rows.Add("FAES", "2", "Otro nombre SAP");
@@ -127,11 +130,11 @@ public static class GerenciaComercialTests
         try { Invoke("PeriodosAvance", desdeAvance + "," + DateTime.Today.AddDays(1).ToString("yyyy-MM-dd") + "|" + desdeSegundo + "," + hastaSegundo); throw new Exception("Se aceptó una fecha futura."); }
         catch (TargetInvocationException ex) { Check(ex.InnerException is ArgumentException, "Rechazar fechas futuras."); }
         HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
-        new GerenciaComercialDA().AvancesAgentes("FAES", "GTQ", periodos);
+        DatosPrueba().AvancesAgentes("FAES", "GTQ", periodos);
         Check(HanaHelper.Consultas.Count == 2 && HanaHelper.Consultas[0].Contains("\"OINV\"") && HanaHelper.Consultas[0].Contains("\"ORIN\"") && HanaHelper.Consultas[0].Contains("\"OSLP\""), "Ventas de avance: facturas, notas y catálogo de agentes de FAES.");
         Check(HanaHelper.Consultas[0].Contains("\"SBOESCOCESA\".\"OINV\"") && HanaHelper.Consultas[0].Contains("COALESCE(G.\"Neto\",0)"), "Los agentes sin venta deben aparecer con valor cero.");
         Check(HanaHelper.Consultas[1].Contains("\"INV1\"") && HanaHelper.Consultas[1].Contains("\"RIN1\"") && HanaHelper.Consultas[1].Contains("\"Unidad\""), "Cantidades netas agrupadas por unidad de medida.");
-        Check(HanaHelper.Parametros[0].Length == 5 && Convert.ToString(HanaHelper.Parametros[0][0].Value) == "GTQ" && HanaHelper.Consultas[0].Contains("? AS \"Desde\""), "Moneda y fechas deben enviarse como parámetros ODBC.");
+        Check(ParametrosComerciales(0).Length == 5 && Convert.ToString(ParametrosComerciales(0)[0].Value) == "GTQ" && HanaHelper.Consultas[0].Contains("? AS \"Desde\""), "Moneda y fechas deben enviarse como parámetros ODBC.");
         Check(typeof(GerenciaComercialController).GetMethod("Avances").GetCustomAttributes(typeof(System.Web.Mvc.HttpGetAttribute), true).Length == 1, "Avances debe conservar el permiso del controlador.");
         Check(typeof(GerenciaComercialController).GetMethod("ExportarAvances").GetCustomAttributes(typeof(System.Web.Mvc.HttpGetAttribute), true).Length == 1, "El Excel de avances debe conservar el permiso del controlador.");
         Check(typeof(GerenciaComercialController).GetMethod("PdfAvances").GetCustomAttributes(typeof(System.Web.Mvc.HttpGetAttribute), true).Length == 1, "El PDF debe conservar el permiso del controlador.");
@@ -171,15 +174,15 @@ public static class GerenciaComercialTests
         var analyticsFiltro = (GerenciaComercialDA.Filtro)Invoke("AnalyticsFiltro", "all", desdeAvance, hastaAvance, "USD", 2, 25, "CLIENTE");
         Check(analyticsFiltro.Empresa == "" && analyticsFiltro.Moneda == "USD", "Analytics valida empresa y moneda antes de consultar.");
         HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
-        new GerenciaComercialDA().Analytics(analyticsFiltro, "producto-agente", "FAES|2", "", "P1", "", "current", true, false);
+        DatosPrueba().Analytics(analyticsFiltro, "producto-agente", "FAES|2", "", "P1", "", "current", true, false);
         var analyticsSql = HanaHelper.Consultas[0];
         Check(analyticsSql.Contains("\"OINV\"") && analyticsSql.Contains("\"ORIN\"") && analyticsSql.Contains("\"TotalFrgn\""), "Analytics resta créditos y distingue moneda documental.");
         Check(analyticsSql.Contains("\"agentKey\"") && analyticsSql.Contains("\"SlpCode\"") && analyticsSql.Contains("\"unitMsr\""), "Agentes por empresa y código; cantidades por unidad.");
         Check(analyticsSql.Contains("ROW_NUMBER()") && analyticsSql.Contains("COUNT(*) OVER()") && analyticsSql.Contains("\"rowNumber\">?"), "Paginación y conteo en SAP.");
         Check(analyticsSql.Contains("PARTITION BY \"company\"") && !analyticsSql.Contains("CL0149"), "Participación por empresa y cobertura completa predeterminada.");
-        Check(HanaHelper.Parametros[0].Length == 13 && Convert.ToString(HanaHelper.Parametros[0][5].Value) == "FAES|2" && Convert.ToInt32(HanaHelper.Parametros[0][11].Value) == 25, "Filtros e índices de página parametrizados.");
+        Check(ParametrosComerciales(0).Length == 13 && Convert.ToString(ParametrosComerciales(0)[5].Value) == "FAES|2" && Convert.ToInt32(ParametrosComerciales(0)[11].Value) == 25, "Filtros e índices de página parametrizados.");
         HanaHelper.Consultas.Clear();
-        new GerenciaComercialDA().Analytics(analyticsFiltro, "general", orden:"current;DROP TABLE X", origen:true);
+        DatosPrueba().Analytics(analyticsFiltro, "general", orden:"current;DROP TABLE X", origen:true);
         Check(HanaHelper.Consultas[0].Contains("CL0149") && !HanaHelper.Consultas[0].Contains("DROP TABLE"), "Exclusiones explícitas y orden restringido.");
         Check(((int[])Invoke("AnalyticsCodigosFamilia", "106,105,106")).SequenceEqual(new[] {105,106}), "Familias: códigos únicos y ordenados.");
         Check(Invoke("AnalyticsCodigosFamilia", new object[] {null}) == null, "Sin filtro explícito conserva el contrato predeterminado.");
@@ -189,10 +192,10 @@ public static class GerenciaComercialTests
         }
         HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
         var bolikFiltro = (GerenciaComercialDA.Filtro)Invoke("AnalyticsFiltro", "BOLIK", desdeAvance, hastaAvance, "GTQ", 1, 25, "");
-        var analytics = new GerenciaComercialDA();
+        var analytics = DatosPrueba();
         analytics.Analytics(bolikFiltro, "producto-agente", "BOLIK|2", familias:new[] {105,106});
         string familiaSql = HanaHelper.Consultas[0];
-        var familiaParametros = HanaHelper.Parametros[0];
+        var familiaParametros = ParametrosComerciales(0);
         Check(familiaSql.Split(new[] {"I.\"ItmsGrpCod\" IN (?,?)"}, StringSplitOptions.None).Length == 3, "Familias parametrizadas en facturas y notas de crédito.");
         Check(familiaParametros.Length == 17 && familiaParametros.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106}) && Convert.ToString(familiaParametros[9].Value) == "BOLIK|2", "Orden posicional ODBC: familias de cada movimiento antes del agente.");
         Check(familiaSql.Contains("P.\"BeforeFrom\"") && !familiaSql.Contains("105") && familiaSql.Contains("\"SBOBOLIK\".\"OINV\"") && !familiaSql.Contains("SBOESCOCESA"), "Mismo filtro en ambos períodos, limitado al schema de BOLIK.");
@@ -227,7 +230,7 @@ public static class GerenciaComercialTests
         for(int i=0;i<5;i++)HanaHelper.Resultados.Enqueue(new DataTable());
         controller.AnalyticsPerfil("BOLIK",desdeAvance,hastaAvance,"GTQ","BOLIK|2",familias:"105,106");
         Check(HanaHelper.Consultas.Count==6 && HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?,?)")),"Perfil filtra ventas, tendencia, clientes, productos y conteos.");
-        Check(HanaHelper.Parametros.Skip(1).All(ps=>ps.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106})),"Los cinco bloques del perfil comparten selección y períodos.");
+        Check(HanaHelper.Parametros.Skip(1).Select(ps=>ps.Where(p=>!p.ParameterName.StartsWith("gc")).ToArray()).All(ps=>ps.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106})),"Los cinco bloques del perfil comparten selección y períodos.");
         var datosExcel = new DataTable();
         datosExcel.Columns.Add("company",typeof(string));datosExcel.Columns.Add("current",typeof(decimal));datosExcel.Columns.Add("total",typeof(int));
         datosExcel.Rows.Add("BOLIK",1000m,1);
@@ -242,9 +245,103 @@ public static class GerenciaComercialTests
                 Check(hoja.Cells[6,2].Value is double && Convert.ToDouble(hoja.Cells[6,2].Value)==1000d,"Excel conserva importes numéricos.");
             }
         }
-        Check(HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?)")) && HanaHelper.Parametros.Skip(1).All(ps=>Convert.ToInt32(ps[5].Value)==105&&Convert.ToInt32(ps[6].Value)==105),"Todas las hojas usan las familias seleccionadas en SAP.");
+        Check(HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?)")) && HanaHelper.Parametros.Skip(1).Select(ps=>ps.Where(p=>!p.ParameterName.StartsWith("gc")).ToArray()).All(ps=>Convert.ToInt32(ps[5].Value)==105&&Convert.ToInt32(ps[6].Value)==105),"Todas las hojas usan las familias seleccionadas en SAP.");
         foreach (string endpoint in new[] { "AnalyticsPanel", "AnalyticsDetalle", "AnalyticsPerfil", "AnalyticsExcel", "AnalyticsFamilias", "Operaciones" })
             Check(typeof(GerenciaComercialController).GetMethod(endpoint).GetCustomAttributes(typeof(System.Web.Mvc.HttpGetAttribute), true).Length == 1, "Endpoint Analytics bajo el permiso comercial: " + endpoint);
+        var uno = new[] { new GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705001L,Codigo="2-Ana"} };
+        var unoDal = new GerenciaComercialDA(uno);
+        var variosDal = new GerenciaComercialDA(new[] {
+            uno[0], new GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705001L,Codigo="02-Ana repetida"},
+            new GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705003L,Codigo="2-Ana"},
+            new GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705003L,Codigo="7-Supervisor"}
+        });
+        Check(variosDal.AgentesAutorizados.Count==3,"Deduplicar por empresa y código SAP; conservar varias asignaciones.");
+        Check(variosDal.AgentesAutorizados.Count(a=>a.CodigoSap==2)==2,"Un mismo código en dos empresas conserva ambas identidades.");
+        Check(unoDal.HuellaAlcance!=variosDal.HuellaAlcance,"La caché debe distinguir conjuntos de agentes.");
+        var invalidoDal=new GerenciaComercialDA(new[] {
+            new GerenciaComercialDA.VinculoUsuario {EmpresaId=99,Codigo="2-Ana"},
+            new GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705001L,Codigo="Ana"},
+            new GerenciaComercialDA.VinculoUsuario {EmpresaId=20210705001L,Codigo="2 OR 1=1-Ana"}
+        });
+        Check(invalidoDal.AgentesAutorizados.Count==0 && invalidoDal.AsignacionesInvalidas==3,"Vínculos incompletos o inválidos nunca habilitan acceso general.");
+        HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
+        try { new GerenciaComercialDA().Analytics(bolikFiltro,"general"); throw new Exception("DA sin alcance obtuvo datos."); }
+        catch(UnauthorizedAccessException) { Check(HanaHelper.Consultas.Count==0,"Un alcance vacío no consulta SAP."); }
+        try { unoDal.Analytics(analyticsFiltro,"agentes","FAES|2"); throw new Exception("Aceptó agente de otra empresa."); }
+        catch(UnauthorizedAccessException) { Check(HanaHelper.Consultas.Count==0,"Mismo código de otra empresa no concede acceso."); }
+        try { unoDal.Analytics(bolikFiltro,"agentes","BOLIK|7"); throw new Exception("Aceptó agente no asignado."); }
+        catch(UnauthorizedAccessException) { Check(HanaHelper.Consultas.Count==0,"Modificar el agente de la petición no amplía el alcance."); }
+        unoDal.Analytics(bolikFiltro,"general");
+        Check(HanaHelper.Consultas[0].Contains("GC.\"Agente\"=H.\"SlpCode\"") && HanaHelper.Consultas[0].Split(new[] {"GC.\"Agente\"=H.\"SlpCode\""},StringSplitOptions.None).Length==3,"Facturas y créditos se restringen antes de agregar ambos períodos.");
+        Check(!HanaHelper.Consultas[0].Contains("SBOESCOCESA") && HanaHelper.Parametros[0][0].Value.Equals("BOLIK") && HanaHelper.Parametros[0][1].Value.Equals(2),"La consulta y los parámetros usan únicamente la empresa y el agente permitidos.");
+        Check(System.Text.RegularExpressions.Regex.Matches(HanaHelper.Consultas[0],@"\?").Count==HanaHelper.Parametros[0].Length,"Todos los parámetros ODBC conservan su posición.");
+        HanaHelper.Consultas.Clear();
+        unoDal.Catalogos(bolikFiltro);unoDal.Cobros(bolikFiltro);unoDal.TopProductos(bolikFiltro);unoDal.TopDimension(bolikFiltro,"clientes");
+        Check(HanaHelper.Consultas.All(sql=>sql.Contains("GC_Alcance")) && HanaHelper.Consultas[0].Contains("GC.\"Agente\"=C.\"SlpCode\"") && HanaHelper.Consultas[0].Contains("GC.\"Agente\"=O.\"SlpCode\""),"Catálogos, cartera y pedidos respetan el alcance.");
+        Check(HanaHelper.Consultas[1].Contains("C.\"CardCode\"=R.\"CardCode\"") && HanaHelper.Consultas[1].Contains("GC.\"Agente\"=C.\"SlpCode\""),"Cobros vinculados a la cartera asignada, sin totales globales.");
+        HanaHelper.Consultas.Clear();
+        unoDal.DetalleSap("ventas","BOLIK","123");
+        Check(HanaHelper.Consultas.All(sql=>sql.Contains("GC.\"Agente\"=H.\"SlpCode\"")),"Encabezado y líneas del detalle verifican el agente autorizado.");
+        var sqlScope=typeof(GerenciaComercialDA).GetMethod("ParteSql",BindingFlags.Instance|BindingFlags.NonPublic);
+        string pedidosScope=(string)sqlScope.Invoke(unoDal,new object[]{"pedidosSql"});
+        Check(pedidosScope.Contains("X.Empresa_Id=@gcEmpresa0") && pedidosScope.Contains("X.Vendedor COLLATE Latin1_General_BIN2=@gcNombre0") && pedidosScope.Contains("@gcOperador0"),"POS cruza empresa y vendedor con parámetros de alcance.");
+        var nombres=new DataTable();nombres.Columns.Add("Empresa");nombres.Columns.Add("Codigo");nombres.Columns.Add("Nombre");nombres.Rows.Add("BOLIK","2","Ana SAP");
+        HanaHelper.Resultados.Enqueue(nombres);HanaHelper.Consultas.Clear();
+        var paramScope=typeof(GerenciaComercialDA).GetMethod("ParametrosAlcanceSql",BindingFlags.Instance|BindingFlags.NonPublic);
+        using(var cmd=new System.Data.SqlClient.SqlCommand()){
+            paramScope.Invoke(unoDal,new object[]{cmd});
+            Check((long)cmd.Parameters["@gcEmpresa0"].Value==20210705001L && (string)cmd.Parameters["@gcNombre0"].Value=="Ana SAP" && (string)cmd.Parameters["@gcOperador0"].Value=="2-Ana","POS usa el nombre SAP inequívoco y el código completo asignado.");
+        }
+        Check(HanaHelper.Consultas[0].Contains("NOT EXISTS") && HanaHelper.Consultas[0].Contains("OT.\"SlpCode\"<>S.\"SlpCode\""),"Nombres SAP duplicados no vinculan datos POS ambiguos.");
+        var nombresAsignados=new DataTable();nombresAsignados.Columns.Add("Codigo",typeof(int));nombresAsignados.Columns.Add("Nombre");
+        nombresAsignados.Rows.Add(12,"GERENCIA");nombresAsignados.Rows.Add(21,"Duplicado");nombresAsignados.Rows.Add(22,"Duplicado");
+        HanaHelper.Consultas.Clear();HanaHelper.Resultados.Enqueue(nombresAsignados);
+        var resueltos=GerenciaComercialDA.ResolverAsignaciones(new[]{
+            new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="GERENCIA"},
+            new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="Duplicado"}
+        });
+        var resueltoDal=new GerenciaComercialDA(resueltos);
+        Check(resueltoDal.AgentesAutorizados.Count==1 && resueltoDal.AgentesAutorizados[0].CodigoSap==12 && resueltoDal.AsignacionesInvalidas==1,"Nombres sin prefijo se resuelven solo si SAP tiene una coincidencia única.");
+        Check(!HanaHelper.Consultas[0].Contains("GERENCIA") && HanaHelper.Parametros.Last().Length==2,"Los nombres asignados se envían parametrizados, sin ampliar la búsqueda.");
+        HanaHelper.Consultas.Clear();GerenciaComercialDA.ResolverAsignaciones(uno);
+        Check(HanaHelper.Consultas.Count==0,"Los vínculos con código SAP no requieren resolver nombres.");
+        UsuarioEmpresaBL.Asignaciones[2]=uno.ToList();
+        CustomHelper.UsuarioId=2;
+        Func<GerenciaComercialController> crear=()=> {
+            var c=new GerenciaComercialController();
+            c.ControllerContext=new System.Web.Mvc.ControllerContext(new ContextoPrueba("usuario2"),new System.Web.Routing.RouteData(),c);
+            return c;
+        };
+        var rechazos=new Func<GerenciaComercialController,System.Web.Mvc.ActionResult>[]{
+            c=>c.AnalyticsPanel("FAES",desdeAvance,hastaAvance,"GTQ"),
+            c=>c.AnalyticsDetalle("agentes","BOLIK",desdeAvance,hastaAvance,"GTQ",agente:"BOLIK|999"),
+            c=>c.AnalyticsPerfil("BOLIK",desdeAvance,hastaAvance,"GTQ","BOLIK|999"),
+            c=>c.AnalyticsExcel("perfil-agente","BOLIK",desdeAvance,hastaAvance,"GTQ","BOLIK|999"),
+            c=>c.Resumen("FAES",desdeAvance,hastaAvance,"GTQ"),
+            c=>c.Listar("ventas","FAES",desdeAvance,hastaAvance,"","GTQ","","",""),
+            c=>c.Detalle("ventas","FAES","123",""),
+            c=>c.Exportar("ventas","FAES",desdeAvance,hastaAvance,"","GTQ","","",""),
+            c=>c.Comparativo("agentes","FAES",desdeAvance,hastaAvance,"GTQ",""),
+            c=>c.Avances("FAES","GTQ",rangos),
+            c=>c.ExportarAvances("FAES","GTQ",rangos),
+            c=>c.PdfAvances("FAES","GTQ",rangos),
+            c=>c.Historico("agentes","FAES","2",today,"GTQ"),
+            c=>c.ExportarComparativo("clientes","FAES",desdeAvance,hastaAvance,"GTQ","")
+        };
+        int rechazoIndice=0;
+        foreach(var rechazar in rechazos){
+            HanaHelper.Consultas.Clear();var c=crear();var resultado=rechazar(c);
+            Check(c.Response.StatusCode==403 && resultado is System.Web.Mvc.JsonResult && HanaHelper.Consultas.Count==0,"Endpoint "+(rechazoIndice++)+" rechaza acceso ajeno antes de consultar fuentes. Estado="+c.Response.StatusCode+", consultas="+HanaHelper.Consultas.Count);
+        }
+        CustomHelper.UsuarioId=3;var vacio=crear();
+        var alcanceVacio=(System.Web.Mvc.JsonResult)vacio.Alcance();
+        Check(!(bool)alcanceVacio.Data.GetType().GetProperty("puedeConsultar").GetValue(alcanceVacio.Data,null),"Usuario sin registros recibe estado vacío explícito.");
+        HanaHelper.Consultas.Clear();vacio.AnalyticsPanel("all",desdeAvance,hastaAvance,"GTQ");
+        Check(vacio.Response.StatusCode==403 && HanaHelper.Consultas.Count==0,"Usuario sin vínculos no obtiene consolidado general.");
+        UsuarioEmpresaBL.Asignaciones[3]=new List<GerenciaComercialDA.VinculoUsuario>{new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705003L,Codigo="2-Ana"}};
+        CustomHelper.UsuarioId=3;var otro=crear();HanaHelper.Consultas.Clear();otro.AnalyticsFamilias("BOLIK");
+        Check(otro.Response.StatusCode==403 && HanaHelper.Consultas.Count==0,"También el catálogo de familias verifica la empresa del usuario.");
+        CustomHelper.UsuarioId=1;
         Console.WriteLine("OK: " + _passed + " verificaciones de filtros, privacidad, detalle, avances y Analytics.");
         return 0;
     }

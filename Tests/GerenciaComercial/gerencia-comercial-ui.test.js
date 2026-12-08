@@ -20,6 +20,8 @@ class Element {
     set textContent(value) { this._text = String(value); this.children = []; }
     get textContent() { return this._text + this.children.map(child => child.textContent).join(""); }
     get childNodes() { return this.children; }
+    get firstChild() { return this.children[0] || null; }
+    dispatchEvent(event) { this.fire(event.type,event); return true; }
     appendChild(child) { this.children.push(child); return child; }
     replaceChildren(...children) { this._text = ""; this.children = children; }
     setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -31,7 +33,7 @@ class Element {
     focus() {}
 }
 
-const ids = "gc gc-desde gc-hasta gc-empresa gc-moneda gc-estado gc-agente gc-cliente gc-alert gc-kpis gc-trend gc-trend-stats gc-trend-day gc-companies gc-products-top gc-agents-top gc-clients-top gc-updated gc-rows gc-count gc-page gc-prev gc-next gc-agente-wrap gc-cliente-wrap gc-search gc-size gc-export gc-modal gc-modal-body gc-modal-subtitle gc-modal-title gc-filters gc-refresh gc-advanced-apply gc-advanced-clear gc-explorer-content gc-unavailable gc-unavailable-title".split(" ");
+const ids = "gc gc-desde gc-hasta gc-empresa gc-moneda gc-estado gc-agente gc-cliente gc-alert gc-kpis gc-trend gc-trend-stats gc-trend-day gc-companies gc-products-top gc-agents-top gc-clients-top gc-updated gc-rows gc-count gc-page gc-prev gc-next gc-agente-wrap gc-cliente-wrap gc-search gc-size gc-export gc-modal gc-modal-body gc-modal-subtitle gc-modal-title gc-filters gc-refresh gc-advanced-apply gc-advanced-clear gc-explorer-content gc-unavailable gc-unavailable-title gc-access-scope gc-advance-company".split(" ");
 const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
 const closeButton = new Element("button");
 const periods = ["today", "week", "month", "custom"].map(value => { const e = new Element("button"); e.setAttribute("data-period", value); return e; });
@@ -95,5 +97,32 @@ vm.runInNewContext(source, { document, window: { location: {} }, fetch: fetchMoc
     assert.match(nodes["gc-modal-body"].textContent, /Documento y cliente/);
     assert.match(nodes["gc-modal-body"].textContent, /Artículo/);
     assert.doesNotMatch(nodes["gc-modal-body"].textContent, /BASEVAT/);
+    for(const allowed of [true,false]){
+        Object.values(nodes).forEach(n=>{n.listeners={};});
+        const accessCalls=[];let release;
+        nodes.gc.setAttribute("data-alcance","/alcance");
+        nodes.gc.setAttribute("data-access-state","loading");
+        const accessFetch=async url=>{
+            accessCalls.push(String(url));
+            if(String(url)==="/alcance"){
+                await new Promise(resolve=>release=resolve);
+                return {ok:true,redirected:false,json:async()=>({puedeConsultar:allowed,empresas:allowed?["FAES"]:[],agentes:allowed?[{company:"FAES",agentKey:"FAES|1",agentCode:"1",agent:"Agente FAES"}]:[]})};
+            }
+            return fetchMock(url);
+        };
+        vm.runInNewContext(source,{document,window:{location:{}},fetch:accessFetch,URLSearchParams,Intl,Date,setTimeout,clearTimeout,Event:class{constructor(type){this.type=type;}}});
+        assert.deepEqual(accessCalls,["/alcance"],"Las fuentes esperan a que se valide Usuario_Empresa.");
+        release();await new Promise(resolve=>setTimeout(resolve,0));
+        if(allowed){
+            assert.equal(nodes.gc.getAttribute("data-access-state"),"ready");
+            assert.deepEqual(nodes["gc-empresa"].children.map(o=>o.value),["FAES"],"El selector solo ofrece empresas asignadas.");
+            assert.deepEqual(nodes["gc-advance-company"].children.map(o=>o.value),["FAES"],"Avances usa las mismas empresas autorizadas.");
+            assert.equal(nodes["gc-agente"].children[1].value,"FAES|1","El explorador usa identidad por empresa y código.");
+        }else{
+            assert.equal(nodes.gc.getAttribute("data-access-state"),"denied");
+            assert.deepEqual(accessCalls,["/alcance"],"Sin asignaciones no se consultan totales ni listados.");
+            assert.match(nodes["gc-access-scope"].textContent,/Sin agentes/);
+        }
+    }
     console.log("OK UI: indicadores, empresas, pestañas en desarrollo y modal de ventas.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

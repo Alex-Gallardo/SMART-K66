@@ -7,7 +7,8 @@
     <link href="@Url.Content("~/Content/gerencia-comercial-avances.css?v=1")" rel="stylesheet" />
 }
 
-<div class="gc" id="gc" data-resumen="@Url.Action("Resumen")" data-listar="@Url.Action("Listar")" data-detalle="@Url.Action("Detalle")" data-exportar="@Url.Action("Exportar")" data-comparativo="@Url.Action("Comparativo")" data-historico="@Url.Action("Historico")" data-exportar-comparativo="@Url.Action("ExportarComparativo")" data-avances="@Url.Action("Avances")" data-exportar-avances="@Url.Action("ExportarAvances")" data-pdf-avances="@Url.Action("PdfAvances")">
+<div class="gc" id="gc" data-access-state="loading" data-alcance="@Url.Action("Alcance")" data-resumen="@Url.Action("Resumen")" data-listar="@Url.Action("Listar")" data-detalle="@Url.Action("Detalle")" data-exportar="@Url.Action("Exportar")" data-comparativo="@Url.Action("Comparativo")" data-historico="@Url.Action("Historico")" data-exportar-comparativo="@Url.Action("ExportarComparativo")" data-avances="@Url.Action("Avances")" data-exportar-avances="@Url.Action("ExportarAvances")" data-pdf-avances="@Url.Action("PdfAvances")">
+    <p id="gc-access-scope" role="status" aria-live="polite">Validando agentes vinculados…</p>
     <header class="gc-hero">
         <div>
             <div class="gc-eyebrow"><span class="gc-live-dot"></span> Inteligencia comercial · Grupo K66</div>
@@ -106,7 +107,7 @@
                 <button type="button" id="gc-report-percent" class="gc-btn gc-btn-outline"><i class="fa fa-percent" aria-hidden="true"></i> Informe porcentual</button>
             </div>
         </div>
-        <p class="gc-analysis-note">El informe utiliza una empresa y una moneda a la vez. La participación se calcula sobre el total de esa empresa y moneda. En productos se usan importes de líneas sin impuesto; ajustes de encabezado pueden causar diferencias con el total de facturas.</p>
+        <p class="gc-analysis-note">El informe utiliza una empresa y una moneda a la vez. La participación se calcula sobre los agentes autorizados de esa empresa y moneda. En productos se usan importes de líneas sin impuesto; ajustes de encabezado pueden causar diferencias con el total de facturas.</p>
         <div id="gc-fronts" class="gc-fronts" aria-live="polite"></div>
         <div class="gc-analysis-filters">
             <label class="gc-search"><i class="fa fa-search" aria-hidden="true"></i><input id="gc-analysis-search" type="search" placeholder="Buscar agente, cliente, producto o código" aria-label="Buscar desempeño" /></label>
@@ -143,7 +144,7 @@
         <details class="gc-advanced"><summary>Filtros avanzados del explorador</summary>
             <div class="gc-advanced-grid">
                 <label>Estado <select id="gc-estado"><option value="">Todos</option></select></label>
-                <label id="gc-agente-wrap">Código de agente SAP <input id="gc-agente" type="text" maxlength="30" placeholder="Ej. 12" /></label>
+                <label id="gc-agente-wrap">Código de agente SAP <select id="gc-agente"><option value="">Todos mis agentes</option></select></label>
                 <label id="gc-cliente-wrap">Código de cliente <input id="gc-cliente" type="text" maxlength="60" placeholder="Código exacto" /></label>
                 <button type="button" id="gc-advanced-apply" class="gc-btn gc-btn-outline">Aplicar al listado</button>
                 <button type="button" id="gc-advanced-clear" class="gc-btn gc-btn-outline">Limpiar</button>
@@ -171,7 +172,7 @@
 <div id="gc-report" class="gc-report" hidden></div>
 
 @section scripts {
-    <script src="@Url.Content("~/Scripts/App/gerencia-comercial.js?v=4")"></script>
-    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analisis.js?v=1")"></script>
-    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-avances.js?v=2")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial.js?v=5")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analisis.js?v=2")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-avances.js?v=3")"></script>
 }

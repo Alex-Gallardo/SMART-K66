@@ -71,6 +71,7 @@
     <Compile Include="GerenciaComercialAnalisisDA.cs" />
     <Compile Include="GerenciaComercialAvancesDA.cs" />
     <Compile Include="GerenciaComercialAnalyticsDA.cs" />
+    <Compile Include="GerenciaComercialAlcanceDA.cs" />
     <Compile Include="Migrations\202111112211234_SeQuitaCampoEmpresaTablaAgencia.cs" />
     <Compile Include="Migrations\202111112211234_SeQuitaCampoEmpresaTablaAgencia.Designer.cs">
       <DependentUpon>202111112211234_SeQuitaCampoEmpresaTablaAgencia.cs</DependentUpon>

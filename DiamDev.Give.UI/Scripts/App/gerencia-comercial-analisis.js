@@ -76,6 +76,7 @@
         status("Comparación: " + state.previousFrom + " a " + state.previousTo + " vs. " + get("gc-desde").value + " a " + get("gc-hasta").value + (data.advertencia ? " · " + data.advertencia : ""), false);
     }
     async function load() {
+        if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         var request = ++state.request;
         status("Consultando SAP HANA…", false);
         try { var data = await read("comparativo"); if (request === state.request) render(data); }
@@ -191,5 +192,5 @@
     });
     get("gc-history-modal").addEventListener("click", function (event) { if (event.target.getAttribute("data-history-close") === "true") historyClose(); });
     document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !get("gc-history-modal").hidden) historyClose(); });
-    load();
+    root.addEventListener("gc-access-ready",load); load();
 }());

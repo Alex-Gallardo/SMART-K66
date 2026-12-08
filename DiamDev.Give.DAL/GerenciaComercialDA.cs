@@ -39,9 +39,10 @@ namespace DiamDev.Give.DAL
             public DataTable Filas { get; set; }
         }
 
-        private static IEnumerable<string> SeleccionarEmpresas(string empresa)
+        private IEnumerable<string> SeleccionarEmpresas(string empresa)
         {
-            return string.IsNullOrEmpty(empresa) ? Empresas : new[] { empresa };
+            ValidarEmpresa(empresa);
+            return string.IsNullOrEmpty(empresa) ? Empresas.Where(e => _alcance.Any(a => a.Empresa == e)) : new[] { empresa };
         }
 
         private static string Schema(string empresa)
@@ -72,7 +73,7 @@ namespace DiamDev.Give.DAL
 
         private const string Cte = "WITH P AS (SELECT ? AS \"Desde\", ? AS \"Hasta\", ? AS \"Buscar\", ? AS \"Moneda\", ? AS \"Estado\", ? AS \"Agente\", ? AS \"Cliente\" FROM DUMMY) ";
 
-        private static string ParteSap(string tipo, string empresa)
+        private string ParteSap(string tipo, string empresa)
         {
             string s = Schema(empresa);
             string e = "'" + empresa + "'";
@@ -81,20 +82,20 @@ namespace DiamDev.Give.DAL
                 case "clientes":
                     return string.Format(@"SELECT {0} AS ""Empresa"", 'SAP' AS ""Fuente"", C.""CardCode"" AS ""Codigo"", C.""CardName"" AS ""Nombre"", 'Cliente' AS ""Tipo"", CAST(NULL AS DATE) AS ""Fecha"", C.""validFor"" AS ""Estado"", CASE WHEN C.""Currency"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE C.""Currency"" END AS ""Moneda"", CAST(NULL AS DECIMAL(19,2)) AS ""Importe"", S.""SlpName"" AS ""Secundario"", CAST(NULL AS DECIMAL(19,2)) AS ""Existencia""
                         FROM {1}.""OCRD"" C LEFT JOIN {1}.""OSLP"" S ON S.""SlpCode""=C.""SlpCode"" CROSS JOIN P
-                        WHERE C.""CardType""='C' AND (P.""Estado""='' OR C.""validFor""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(C.""SlpCode"")=P.""Agente"") AND (P.""Cliente""='' OR C.""CardCode""=P.""Cliente"") AND UPPER(C.""CardCode"" || ' ' || C.""CardName"" || ' ' || COALESCE(C.""LicTradNum"",'')) LIKE P.""Buscar"" ESCAPE '\'", e, s);
+                        WHERE {2} AND C.""CardType""='C' AND (P.""Estado""='' OR C.""validFor""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(C.""SlpCode"")=P.""Agente"") AND (P.""Cliente""='' OR C.""CardCode""=P.""Cliente"") AND UPPER(C.""CardCode"" || ' ' || C.""CardName"" || ' ' || COALESCE(C.""LicTradNum"",'')) LIKE P.""Buscar"" ESCAPE '\'", e, s, PermisoSap(empresa,"C.\"SlpCode\""));
                 case "productos":
                     return string.Format(@"SELECT {0} AS ""Empresa"", 'SAP' AS ""Fuente"", I.""ItemCode"" AS ""Codigo"", I.""ItemName"" AS ""Nombre"", G.""ItmsGrpNam"" AS ""Tipo"", CAST(NULL AS DATE) AS ""Fecha"", I.""validFor"" AS ""Estado"", CAST(NULL AS NVARCHAR(10)) AS ""Moneda"", CAST(NULL AS DECIMAL(19,2)) AS ""Importe"", I.""InvntryUom"" AS ""Secundario"", I.""OnHand""-I.""IsCommited"" AS ""Existencia""
                         FROM {1}.""OITM"" I LEFT JOIN {1}.""OITB"" G ON G.""ItmsGrpCod""=I.""ItmsGrpCod"" CROSS JOIN P
-                        WHERE (P.""Estado""='' OR I.""validFor""=P.""Estado"") AND UPPER(I.""ItemCode"" || ' ' || I.""ItemName"") LIKE P.""Buscar"" ESCAPE '\'", e, s);
+                        WHERE {2} AND (P.""Estado""='' OR I.""validFor""=P.""Estado"") AND UPPER(I.""ItemCode"" || ' ' || I.""ItemName"") LIKE P.""Buscar"" ESCAPE '\'", e, s, ProductoPermitido(empresa,"I.\"ItemCode\""));
                 case "agentes":
                     return string.Format(@"SELECT {0} AS ""Empresa"", 'SAP' AS ""Fuente"", TO_NVARCHAR(S.""SlpCode"") AS ""Codigo"", S.""SlpName"" AS ""Nombre"", 'Agente' AS ""Tipo"", CAST(NULL AS DATE) AS ""Fecha"", S.""Active"" AS ""Estado"", CAST(NULL AS NVARCHAR(10)) AS ""Moneda"", CAST(NULL AS DECIMAL(19,2)) AS ""Importe"", CAST(NULL AS NVARCHAR(100)) AS ""Secundario"", CAST(NULL AS DECIMAL(19,2)) AS ""Existencia""
-                        FROM {1}.""OSLP"" S CROSS JOIN P WHERE (P.""Estado""='' OR S.""Active""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(S.""SlpCode"")=P.""Agente"") AND UPPER(TO_NVARCHAR(S.""SlpCode"") || ' ' || S.""SlpName"") LIKE P.""Buscar"" ESCAPE '\'", e, s);
+                        FROM {1}.""OSLP"" S CROSS JOIN P WHERE {2} AND (P.""Estado""='' OR S.""Active""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(S.""SlpCode"")=P.""Agente"") AND UPPER(TO_NVARCHAR(S.""SlpCode"") || ' ' || S.""SlpName"") LIKE P.""Buscar"" ESCAPE '\'", e, s, PermisoSap(empresa,"S.\"SlpCode\""));
                 case "pedidos":
                     return string.Format(@"SELECT {0} AS ""Empresa"", 'SAP' AS ""Fuente"", TO_NVARCHAR(O.""DocEntry"") AS ""Codigo"", O.""CardName"" AS ""Nombre"", 'Pedido ' || TO_NVARCHAR(O.""DocNum"") AS ""Tipo"", O.""DocDate"" AS ""Fecha"", O.""DocStatus"" AS ""Estado"", CASE WHEN O.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE O.""DocCur"" END AS ""Moneda"", CASE WHEN O.""DocCur"" IN ('QTZ','Q','GTQ') THEN O.""DocTotal"" ELSE O.""DocTotalFC"" END AS ""Importe"", O.""CardCode"" AS ""Secundario"", CAST(NULL AS DECIMAL(19,2)) AS ""Existencia""
-                        FROM {1}.""ORDR"" O CROSS JOIN P WHERE O.""CANCELED""='N' AND O.""DocDate"">=P.""Desde"" AND O.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN O.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE O.""DocCur"" END=P.""Moneda"") AND (P.""Estado""='' OR O.""DocStatus""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(O.""SlpCode"")=P.""Agente"") AND (P.""Cliente""='' OR O.""CardCode""=P.""Cliente"") AND UPPER(O.""CardCode"" || ' ' || O.""CardName"" || ' ' || TO_NVARCHAR(O.""DocNum"")) LIKE P.""Buscar"" ESCAPE '\'", e, s);
+                        FROM {1}.""ORDR"" O CROSS JOIN P WHERE {2} AND O.""CANCELED""='N' AND O.""DocDate"">=P.""Desde"" AND O.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN O.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE O.""DocCur"" END=P.""Moneda"") AND (P.""Estado""='' OR O.""DocStatus""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(O.""SlpCode"")=P.""Agente"") AND (P.""Cliente""='' OR O.""CardCode""=P.""Cliente"") AND UPPER(O.""CardCode"" || ' ' || O.""CardName"" || ' ' || TO_NVARCHAR(O.""DocNum"")) LIKE P.""Buscar"" ESCAPE '\'", e, s, PermisoSap(empresa,"O.\"SlpCode\""));
                 case "ventas":
                     return string.Join(" UNION ALL ", new[] { "OINV", "ORIN" }.Select((t, i) => string.Format(@"SELECT {0} AS ""Empresa"", 'SAP' AS ""Fuente"", TO_NVARCHAR(V.""DocEntry"") AS ""Codigo"", V.""CardName"" AS ""Nombre"", '{2} ' || TO_NVARCHAR(V.""DocNum"") AS ""Tipo"", V.""DocDate"" AS ""Fecha"", V.""DocStatus"" AS ""Estado"", CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END AS ""Moneda"", {4} * CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN V.""DocTotal""-V.""VatSum"" ELSE V.""DocTotalFC""-V.""VatSumFC"" END AS ""Importe"", V.""CardCode"" AS ""Secundario"", CAST(NULL AS DECIMAL(19,2)) AS ""Existencia""
-                        FROM {1}.""{3}"" V CROSS JOIN P WHERE V.""CANCELED""='N' AND V.""DocDate"">=P.""Desde"" AND V.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END=P.""Moneda"") AND (P.""Estado""='' OR V.""DocStatus""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(V.""SlpCode"")=P.""Agente"") AND (P.""Cliente""='' OR V.""CardCode""=P.""Cliente"") AND UPPER(V.""CardCode"" || ' ' || V.""CardName"" || ' ' || TO_NVARCHAR(V.""DocNum"")) LIKE P.""Buscar"" ESCAPE '\'", e, s, i == 0 ? "Factura" : "Nota de crédito", t, i == 0 ? "1" : "-1")));
+                        FROM {1}.""{3}"" V CROSS JOIN P WHERE {5} AND V.""CANCELED""='N' AND V.""DocDate"">=P.""Desde"" AND V.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END=P.""Moneda"") AND (P.""Estado""='' OR V.""DocStatus""=P.""Estado"") AND (P.""Agente""='' OR TO_NVARCHAR(V.""SlpCode"")=P.""Agente"") AND (P.""Cliente""='' OR V.""CardCode""=P.""Cliente"") AND UPPER(V.""CardCode"" || ' ' || V.""CardName"" || ' ' || TO_NVARCHAR(V.""DocNum"")) LIKE P.""Buscar"" ESCAPE '\'", e, s, i == 0 ? "Factura" : "Nota de crédito", t, i == 0 ? "1" : "-1", PermisoSap(empresa,"V.\"SlpCode\""))));
                 default: throw new ArgumentException("Consulta inválida.");
             }
         }
@@ -103,24 +104,24 @@ namespace DiamDev.Give.DAL
         {
             string union = string.Join(" UNION ALL ", SeleccionarEmpresas(f.Empresa).Select(e => ParteSap(tipo, e)));
             string count = Cte + "SELECT COUNT(*) AS \"Total\" FROM (" + union + ") Q";
-            int total = Convert.ToInt32(HanaHelper.EjecutarConsulta(count, Parametros(f)).Rows[0][0]);
+            int total = Convert.ToInt32(ConsultaHana(count, Parametros(f)).Rows[0][0]);
             int primero = (f.Pagina - 1) * f.Tamano + 1;
             string orden = tipo == "pedidos" || tipo == "ventas" ? "Q.\"Fecha\" DESC, Q.\"Empresa\", Q.\"Tipo\", Q.\"Codigo\" DESC" : "Q.\"Empresa\", Q.\"Nombre\", Q.\"Codigo\"";
             string sql = Cte + "SELECT * FROM (SELECT Q.*, ROW_NUMBER() OVER (ORDER BY " + orden + ") AS \"Fila\" FROM (" + union + ") Q) Z WHERE Z.\"Fila\">=? AND Z.\"Fila\"<=? ORDER BY Z.\"Fila\"";
-            return new PaginaDatos { Total = total, Filas = HanaHelper.EjecutarConsulta(sql, Parametros(f, primero, primero + f.Tamano - 1)) };
+            return new PaginaDatos { Total = total, Filas = ConsultaHana(sql, Parametros(f, primero, primero + f.Tamano - 1)) };
         }
 
-        private static string ParteResumenVentas(string empresa)
+        private string ParteResumenVentas(string empresa)
         {
             string s = Schema(empresa), e = "'" + empresa + "'";
             return string.Join(" UNION ALL ", new[] { "OINV", "ORIN" }.Select((t, i) => string.Format(@"SELECT {0} AS ""Empresa"", V.""DocDate"" AS ""Dia"", CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END AS ""Moneda"", {2} AS ""Signo"", CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN V.""DocTotal""-V.""VatSum"" ELSE V.""DocTotalFC""-V.""VatSumFC"" END AS ""Monto"", V.""CardCode"" AS ""Cliente""
-                FROM {1}.""{3}"" V CROSS JOIN P WHERE V.""CANCELED""='N' AND V.""DocDate"">=P.""Desde"" AND V.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END=P.""Moneda"")", e, s, i == 0 ? "1" : "-1", t)));
+                FROM {1}.""{3}"" V CROSS JOIN P WHERE {4} AND V.""CANCELED""='N' AND V.""DocDate"">=P.""Desde"" AND V.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END=P.""Moneda"")", e, s, i == 0 ? "1" : "-1", t, PermisoSap(empresa,"V.\"SlpCode\""))));
         }
 
         public DataTable VentasDiarias(Filtro f)
         {
             string union = string.Join(" UNION ALL ", SeleccionarEmpresas(f.Empresa).Select(ParteResumenVentas));
-            return HanaHelper.EjecutarConsulta(Cte + "SELECT X.\"Empresa\", X.\"Dia\", X.\"Moneda\", SUM(X.\"Monto\"*X.\"Signo\") AS \"Neto\", SUM(CASE WHEN X.\"Signo\"=1 THEN 1 ELSE 0 END) AS \"Facturas\", SUM(CASE WHEN X.\"Signo\"=-1 THEN 1 ELSE 0 END) AS \"NotasCredito\", COUNT(DISTINCT CASE WHEN X.\"Signo\"=1 THEN X.\"Cliente\" END) AS \"Clientes\" FROM (" + union + ") X GROUP BY X.\"Empresa\", X.\"Dia\", X.\"Moneda\" ORDER BY X.\"Dia\"", Parametros(f));
+            return ConsultaHana(Cte + "SELECT X.\"Empresa\", X.\"Dia\", X.\"Moneda\", SUM(X.\"Monto\"*X.\"Signo\") AS \"Neto\", SUM(CASE WHEN X.\"Signo\"=1 THEN 1 ELSE 0 END) AS \"Facturas\", SUM(CASE WHEN X.\"Signo\"=-1 THEN 1 ELSE 0 END) AS \"NotasCredito\", COUNT(DISTINCT CASE WHEN X.\"Signo\"=1 THEN X.\"Cliente\" END) AS \"Clientes\" FROM (" + union + ") X GROUP BY X.\"Empresa\", X.\"Dia\", X.\"Moneda\" ORDER BY X.\"Dia\"", Parametros(f));
         }
 
         public DataTable Cobros(Filtro f)
@@ -128,9 +129,9 @@ namespace DiamDev.Give.DAL
             var partes = SeleccionarEmpresas(f.Empresa).Select(e =>
             {
                 string s = Schema(e);
-                return string.Format(@"SELECT '{0}' AS ""Empresa"", CASE WHEN R.""DocCurr"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE R.""DocCurr"" END AS ""Moneda"", COUNT(*) AS ""Recibos"", SUM(CASE WHEN R.""DocCurr"" IN ('QTZ','Q','GTQ') THEN R.""DocTotal"" ELSE R.""DocTotalFC"" END) AS ""Monto"" FROM {1}.""ORCT"" R CROSS JOIN P WHERE R.""Canceled""='N' AND R.""DocDate"">=P.""Desde"" AND R.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN R.""DocCurr"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE R.""DocCurr"" END=P.""Moneda"") GROUP BY R.""DocCurr""", e, s);
+                return string.Format(@"SELECT '{0}' AS ""Empresa"", CASE WHEN R.""DocCurr"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE R.""DocCurr"" END AS ""Moneda"", COUNT(*) AS ""Recibos"", SUM(CASE WHEN R.""DocCurr"" IN ('QTZ','Q','GTQ') THEN R.""DocTotal"" ELSE R.""DocTotalFC"" END) AS ""Monto"" FROM {1}.""ORCT"" R CROSS JOIN P WHERE EXISTS (SELECT 1 FROM {1}.""OCRD"" C WHERE C.""CardCode""=R.""CardCode"" AND {2}) AND R.""Canceled""='N' AND R.""DocDate"">=P.""Desde"" AND R.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN R.""DocCurr"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE R.""DocCurr"" END=P.""Moneda"") GROUP BY R.""DocCurr""", e, s, PermisoSap(e,"C.\"SlpCode\""));
             });
-            return HanaHelper.EjecutarConsulta(Cte + string.Join(" UNION ALL ", partes), Parametros(f));
+            return ConsultaHana(Cte + string.Join(" UNION ALL ", partes), Parametros(f));
         }
 
         public DataTable Catalogos(Filtro f)
@@ -138,9 +139,9 @@ namespace DiamDev.Give.DAL
             var partes = SeleccionarEmpresas(f.Empresa).Select(e =>
             {
                 string s = Schema(e);
-                return string.Format(@"SELECT '{0}' AS ""Empresa"", (SELECT COUNT(*) FROM {1}.""OCRD"" WHERE ""CardType""='C') AS ""Clientes"", (SELECT COUNT(*) FROM {1}.""OITM"") AS ""Productos"", (SELECT COUNT(*) FROM {1}.""OSLP"") AS ""Agentes"", (SELECT COUNT(*) FROM {1}.""ORDR"" WHERE ""CANCELED""='N' AND ""DocStatus""='O') AS ""PedidosAbiertos"", (SELECT COUNT(*) FROM {1}.""ORDR"" WHERE ""CANCELED""='N' AND ""DocDate"">=P.""Desde"" AND ""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN ""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE ""DocCur"" END=P.""Moneda"")) AS ""PedidosPeriodo"" FROM DUMMY CROSS JOIN P", e, s);
+                return string.Format(@"SELECT '{0}' AS ""Empresa"", (SELECT COUNT(*) FROM {1}.""OCRD"" C WHERE C.""CardType""='C' AND {2}) AS ""Clientes"", (SELECT COUNT(*) FROM {1}.""OITM"" I WHERE {3}) AS ""Productos"", (SELECT COUNT(*) FROM {1}.""OSLP"" S WHERE {4}) AS ""Agentes"", (SELECT COUNT(*) FROM {1}.""ORDR"" O WHERE {5} AND O.""CANCELED""='N' AND O.""DocStatus""='O') AS ""PedidosAbiertos"", (SELECT COUNT(*) FROM {1}.""ORDR"" O WHERE {5} AND O.""CANCELED""='N' AND O.""DocDate"">=P.""Desde"" AND O.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN O.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE O.""DocCur"" END=P.""Moneda"")) AS ""PedidosPeriodo"" FROM DUMMY CROSS JOIN P", e, s, PermisoSap(e,"C.\"SlpCode\""), ProductoPermitido(e,"I.\"ItemCode\""), PermisoSap(e,"S.\"SlpCode\""), PermisoSap(e,"O.\"SlpCode\""));
             });
-            return HanaHelper.EjecutarConsulta(Cte + string.Join(" UNION ALL ", partes), Parametros(f));
+            return ConsultaHana(Cte + string.Join(" UNION ALL ", partes), Parametros(f));
         }
 
         public DataTable TopProductos(Filtro f)
@@ -151,11 +152,11 @@ namespace DiamDev.Give.DAL
                 return string.Join(" UNION ALL ", new[] { "OINV|INV1|1", "ORIN|RIN1|-1" }.Select(v =>
                 {
                     var x = v.Split('|');
-                    return string.Format(@"SELECT '{0}' AS ""Empresa"", L.""ItemCode"" AS ""Codigo"", L.""Dscription"" AS ""Nombre"", {3} * L.""Quantity"" AS ""Cantidad"" FROM {1}.""{2}"" H JOIN {1}.""{4}"" L ON L.""DocEntry""=H.""DocEntry"" CROSS JOIN P WHERE H.""CANCELED""='N' AND H.""DocDate"">=P.""Desde"" AND H.""DocDate""<P.""Hasta"" AND L.""ItemCode"" IS NOT NULL AND L.""ItemCode""<>'' AND (P.""Moneda""='' OR CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.""DocCur"" END=P.""Moneda"")", e, s, x[0], x[2], x[1]);
+                    return string.Format(@"SELECT '{0}' AS ""Empresa"", L.""ItemCode"" AS ""Codigo"", L.""Dscription"" AS ""Nombre"", {3} * L.""Quantity"" AS ""Cantidad"" FROM {1}.""{2}"" H JOIN {1}.""{4}"" L ON L.""DocEntry""=H.""DocEntry"" CROSS JOIN P WHERE {5} AND H.""CANCELED""='N' AND H.""DocDate"">=P.""Desde"" AND H.""DocDate""<P.""Hasta"" AND L.""ItemCode"" IS NOT NULL AND L.""ItemCode""<>'' AND (P.""Moneda""='' OR CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.""DocCur"" END=P.""Moneda"")", e, s, x[0], x[2], x[1], PermisoSap(e,"H.\"SlpCode\""));
                 }));
             });
             string union = string.Join(" UNION ALL ", partes);
-            return HanaHelper.EjecutarConsulta(Cte + "SELECT X.\"Empresa\", X.\"Codigo\", MAX(X.\"Nombre\") AS \"Nombre\", SUM(X.\"Cantidad\") AS \"Cantidad\" FROM (" + union + ") X GROUP BY X.\"Empresa\", X.\"Codigo\" ORDER BY \"Cantidad\" DESC LIMIT 10", Parametros(f));
+            return ConsultaHana(Cte + "SELECT X.\"Empresa\", X.\"Codigo\", MAX(X.\"Nombre\") AS \"Nombre\", SUM(X.\"Cantidad\") AS \"Cantidad\" FROM (" + union + ") X GROUP BY X.\"Empresa\", X.\"Codigo\" ORDER BY \"Cantidad\" DESC LIMIT 10", Parametros(f));
         }
 
         public DataTable TopDimension(Filtro f, string dimension)
@@ -169,11 +170,11 @@ namespace DiamDev.Give.DAL
                 return string.Join(" UNION ALL ", new[] { "OINV|1", "ORIN|-1" }.Select(v =>
                 {
                     var x = v.Split('|');
-                    return string.Format(@"SELECT '{0}' AS ""Empresa"", TO_NVARCHAR({2}) AS ""Codigo"", {3} AS ""Nombre"", CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END AS ""Moneda"", {4} * CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN V.""DocTotal""-V.""VatSum"" ELSE V.""DocTotalFC""-V.""VatSumFC"" END AS ""Neto"" FROM {1}.""{5}"" V LEFT JOIN {1}.""OSLP"" S ON S.""SlpCode""=V.""SlpCode"" CROSS JOIN P WHERE V.""CANCELED""='N' AND V.""DocDate"">=P.""Desde"" AND V.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END=P.""Moneda"")", e, s, codigo, nombre, x[1], x[0]);
+                    return string.Format(@"SELECT '{0}' AS ""Empresa"", TO_NVARCHAR({2}) AS ""Codigo"", {3} AS ""Nombre"", CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END AS ""Moneda"", {4} * CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN V.""DocTotal""-V.""VatSum"" ELSE V.""DocTotalFC""-V.""VatSumFC"" END AS ""Neto"" FROM {1}.""{5}"" V LEFT JOIN {1}.""OSLP"" S ON S.""SlpCode""=V.""SlpCode"" CROSS JOIN P WHERE {6} AND V.""CANCELED""='N' AND V.""DocDate"">=P.""Desde"" AND V.""DocDate""<P.""Hasta"" AND (P.""Moneda""='' OR CASE WHEN V.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE V.""DocCur"" END=P.""Moneda"")", e, s, codigo, nombre, x[1], x[0], PermisoSap(e,"V.\"SlpCode\""));
                 }));
             });
             string union = string.Join(" UNION ALL ", partes);
-            return HanaHelper.EjecutarConsulta(Cte + "SELECT X.\"Empresa\", X.\"Codigo\", MAX(X.\"Nombre\") AS \"Nombre\", X.\"Moneda\", SUM(X.\"Neto\") AS \"Neto\" FROM (" + union + ") X GROUP BY X.\"Empresa\", X.\"Codigo\", X.\"Moneda\" ORDER BY \"Neto\" DESC LIMIT 10", Parametros(f));
+            return ConsultaHana(Cte + "SELECT X.\"Empresa\", X.\"Codigo\", MAX(X.\"Nombre\") AS \"Nombre\", X.\"Moneda\", SUM(X.\"Neto\") AS \"Neto\" FROM (" + union + ") X GROUP BY X.\"Empresa\", X.\"Codigo\", X.\"Moneda\" ORDER BY \"Neto\" DESC LIMIT 10", Parametros(f));
         }
 
         private static SqlConnection AbrirSql()
@@ -189,8 +190,9 @@ namespace DiamDev.Give.DAL
             return cn;
         }
 
-        private static void ParametrosSql(SqlCommand cmd, Filtro f)
+        private void ParametrosSql(SqlCommand cmd, Filtro f)
         {
+            ParametrosAlcanceSql(cmd);
             cmd.Parameters.Add("@desde", SqlDbType.DateTime).Value = f.Desde.Date;
             cmd.Parameters.Add("@hasta", SqlDbType.DateTime).Value = f.Hasta.Date.AddDays(1);
             cmd.Parameters.Add("@buscar", SqlDbType.NVarChar, 220).Value = "%" + (f.Buscar ?? "").Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
@@ -200,7 +202,7 @@ namespace DiamDev.Give.DAL
             cmd.Parameters.Add("@moneda", SqlDbType.NVarChar, 10).Value = f.Moneda ?? "";
         }
 
-        private static DataTable LeerSql(SqlConnection cn, string sql, Filtro f, int? primero = null, int? ultimo = null)
+        private DataTable LeerSql(SqlConnection cn, string sql, Filtro f, int? primero = null, int? ultimo = null)
         {
             using (var cmd = new SqlCommand(sql, cn))
             {
@@ -214,8 +216,9 @@ namespace DiamDev.Give.DAL
             }
         }
 
-        private static string ParteSql(string tipo)
+        private string ParteSql(string tipo)
         {
+            if (tipo != "agentesSql" && tipo != "pedidosSql") throw new ArgumentException("Consulta en desarrollo.");
             const string empresa = "CASE X.Empresa_Id WHEN 20210705001 THEN 'BOLIK' WHEN 20210705003 THEN 'FAES' WHEN 20210705004 THEN 'GRACO' END";
             switch (tipo)
             {
@@ -224,15 +227,16 @@ namespace DiamDev.Give.DAL
                 case "productosSql":
                     return "SELECT " + empresa + " AS Empresa, 'SQL' AS Fuente, X.Producto_Id AS Codigo, X.Nombre, 'Producto POS' AS Tipo, X.Fecha, CASE WHEN X.Activo=1 THEN 'Y' ELSE 'N' END AS Estado, CAST(NULL AS nvarchar(10)) AS Moneda, CAST(NULL AS decimal(19,2)) AS Importe, X.Codigo AS Secundario, X.Cantidad AS Existencia FROM dbo.Producto X WHERE X.Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR X.Empresa_Id=@empresa) AND (@estado='' OR (X.Activo=1 AND @estado='Y') OR (X.Activo=0 AND @estado='N')) AND (X.Nombre LIKE @buscar OR X.Codigo LIKE @buscar OR X.Producto_Id LIKE @buscar)";
                 case "agentesSql":
-                    return "SELECT " + empresa + " AS Empresa, 'SQL' AS Fuente, CONVERT(nvarchar(50),X.Vendedor_Id) AS Codigo, X.Nombre, 'Vendedor POS' AS Tipo, X.Fecha, CASE WHEN X.Activo=1 THEN 'Y' ELSE 'N' END AS Estado, CAST(NULL AS nvarchar(10)) AS Moneda, CAST(NULL AS decimal(19,2)) AS Importe, CAST(NULL AS nvarchar(100)) AS Secundario, CAST(NULL AS decimal(19,2)) AS Existencia FROM dbo.Vendedor X WHERE X.Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR X.Empresa_Id=@empresa) AND (@estado='' OR (X.Activo=1 AND @estado='Y') OR (X.Activo=0 AND @estado='N')) AND (X.Nombre LIKE @buscar OR CONVERT(nvarchar(50),X.Vendedor_Id) LIKE @buscar)";
+                    return "SELECT " + empresa + " AS Empresa, 'SQL' AS Fuente, CONVERT(nvarchar(50),X.Vendedor_Id) AS Codigo, X.Nombre, 'Vendedor POS' AS Tipo, X.Fecha, CASE WHEN X.Activo=1 THEN 'Y' ELSE 'N' END AS Estado, CAST(NULL AS nvarchar(10)) AS Moneda, CAST(NULL AS decimal(19,2)) AS Importe, CAST(NULL AS nvarchar(100)) AS Secundario, CAST(NULL AS decimal(19,2)) AS Existencia FROM dbo.Vendedor X WHERE " + PermisoSql("X.Empresa_Id","X.Nombre",true) + " AND X.Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR X.Empresa_Id=@empresa) AND (@estado='' OR (X.Activo=1 AND @estado='Y') OR (X.Activo=0 AND @estado='N')) AND (X.Nombre LIKE @buscar OR CONVERT(nvarchar(50),X.Vendedor_Id) LIKE @buscar)";
                 case "pedidosSql":
-                    return "SELECT " + empresa + " AS Empresa, 'SQL' AS Fuente, CONVERT(nvarchar(50),X.Pedido_Id) AS Codigo, X.Nombre, 'Pedido K66' AS Tipo, X.Fecha, CASE WHEN X.Sincronizado=1 THEN 'Sincronizado' ELSE 'Pendiente' END AS Estado, CASE WHEN X.Moneda IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE X.Moneda END AS Moneda, (SELECT SUM(D.Cantidad*D.Precio) FROM dbo.Pedido_Detalle_K66 D WHERE D.Pedido_Id=X.Pedido_Id) AS Importe, X.ID_K66 AS Secundario, CAST(NULL AS decimal(19,2)) AS Existencia FROM dbo.Pedido_K66 X WHERE X.Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR X.Empresa_Id=@empresa) AND X.Fecha>=@desde AND X.Fecha<@hasta AND (@moneda='' OR CASE WHEN X.Moneda IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE X.Moneda END=@moneda) AND (@estado='' OR (X.Sincronizado=1 AND @estado='Sincronizado') OR (X.Sincronizado=0 AND @estado='Pendiente')) AND (@cliente='' OR X.ID_K66=@cliente) AND (X.Nombre LIKE @buscar OR X.ID_K66 LIKE @buscar OR CONVERT(nvarchar(50),X.Pedido_Id) LIKE @buscar)";
+                    return "SELECT " + empresa + " AS Empresa, 'SQL' AS Fuente, CONVERT(nvarchar(50),X.Pedido_Id) AS Codigo, X.Nombre, 'Pedido K66' AS Tipo, X.Fecha, CASE WHEN X.Sincronizado=1 THEN 'Sincronizado' ELSE 'Pendiente' END AS Estado, CASE WHEN X.Moneda IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE X.Moneda END AS Moneda, (SELECT SUM(D.Cantidad*D.Precio) FROM dbo.Pedido_Detalle_K66 D WHERE D.Pedido_Id=X.Pedido_Id) AS Importe, X.ID_K66 AS Secundario, CAST(NULL AS decimal(19,2)) AS Existencia FROM dbo.Pedido_K66 X WHERE " + PermisoSql("X.Empresa_Id","X.Vendedor") + " AND X.Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR X.Empresa_Id=@empresa) AND X.Fecha>=@desde AND X.Fecha<@hasta AND (@moneda='' OR CASE WHEN X.Moneda IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE X.Moneda END=@moneda) AND (@estado='' OR (X.Sincronizado=1 AND @estado='Sincronizado') OR (X.Sincronizado=0 AND @estado='Pendiente')) AND (@cliente='' OR X.ID_K66=@cliente) AND (X.Nombre LIKE @buscar OR X.ID_K66 LIKE @buscar OR CONVERT(nvarchar(50),X.Pedido_Id) LIKE @buscar)";
                 default: throw new ArgumentException("Consulta inválida.");
             }
         }
 
         public PaginaDatos ListarSql(string tipo, Filtro f)
         {
+            ValidarEmpresa(f.Empresa);
             string parte = ParteSql(tipo);
             using (var cn = AbrirSql())
             {
@@ -246,9 +250,10 @@ namespace DiamDev.Give.DAL
 
         public DataTable ResumenSql(Filtro f)
         {
-            const string sql = @"SELECT CASE Empresa_Id WHEN 20210705001 THEN 'BOLIK' WHEN 20210705003 THEN 'FAES' WHEN 20210705004 THEN 'GRACO' END AS Empresa,
+            ValidarEmpresa(f.Empresa);
+            string sql = @"SELECT CASE Empresa_Id WHEN 20210705001 THEN 'BOLIK' WHEN 20210705003 THEN 'FAES' WHEN 20210705004 THEN 'GRACO' END AS Empresa,
                 COUNT(*) AS Pedidos, SUM(CASE WHEN Sincronizado=0 THEN 1 ELSE 0 END) AS Pendientes, COUNT(DISTINCT ID_K66) AS Clientes
-                FROM dbo.Pedido_K66 WHERE Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR Empresa_Id=@empresa) AND Fecha>=@desde AND Fecha<@hasta
+                FROM dbo.Pedido_K66 WHERE " + PermisoSql("Empresa_Id","Vendedor") + @" AND Empresa_Id IN (20210705001,20210705003,20210705004) AND (@empresa IS NULL OR Empresa_Id=@empresa) AND Fecha>=@desde AND Fecha<@hasta
                 GROUP BY Empresa_Id";
             using (var cn = AbrirSql()) return LeerSql(cn, sql, f);
         }
@@ -263,6 +268,7 @@ namespace DiamDev.Give.DAL
 
         public Dictionary<string, DataTable> DetalleSap(string tipo, string empresa, string clave)
         {
+            ValidarEmpresa(empresa);
             string s = Schema(empresa), tabla, llave, secundaria = null, filtroSecundario = null;
             switch (tipo)
             {
@@ -276,31 +282,32 @@ namespace DiamDev.Give.DAL
             }
             if (clave.Length > 60) throw new ArgumentException("Clave inválida.");
             bool numerica = llave == "DocEntry" || llave == "SlpCode";
-            string condicion = "\"" + llave + "\"=?";
+            string condicion = "\"" + llave + "\"=? AND " + (tipo == "productos" ? ProductoPermitido(empresa,"\"ItemCode\"") : PermisoSap(empresa,"\"SlpCode\""));
             var result = new Dictionary<string, DataTable>();
             if (tipo == "ventas" || tipo == "notas")
             {
-                string encabezado = @"SELECT H.""DocNum"" AS ""Documento"", H.""DocDate"" AS ""Fecha"", H.""DocDueDate"" AS ""Vencimiento"", H.""CardCode"" AS ""CodigoCliente"", H.""CardName"" AS ""Cliente"", COALESCE(S.""SlpName"",'—') AS ""Agente"", H.""NumAtCard"" AS ""ReferenciaCliente"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.""DocCur"" END AS ""Moneda"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN H.""DocTotal""-H.""VatSum"" ELSE H.""DocTotalFC""-H.""VatSumFC"" END AS ""Subtotal"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN H.""VatSum"" ELSE H.""VatSumFC"" END AS ""Impuesto"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN H.""DocTotal"" ELSE H.""DocTotalFC"" END AS ""Total"", CASE WHEN H.""CANCELED""='Y' THEN 'Cancelado' WHEN H.""DocStatus""='O' THEN 'Abierto' ELSE 'Cerrado' END AS ""Estado"" FROM " + s + ".\"" + tabla + "\" H LEFT JOIN " + s + ".\"OSLP\" S ON S.\"SlpCode\"=H.\"SlpCode\" WHERE H.\"DocEntry\"=?";
-                result["Principal"] = HanaHelper.EjecutarConsulta(encabezado, ClaveHana(clave, true));
+                string encabezado = @"SELECT H.""DocNum"" AS ""Documento"", H.""DocDate"" AS ""Fecha"", H.""DocDueDate"" AS ""Vencimiento"", H.""CardCode"" AS ""CodigoCliente"", H.""CardName"" AS ""Cliente"", COALESCE(S.""SlpName"",'—') AS ""Agente"", H.""NumAtCard"" AS ""ReferenciaCliente"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN 'GTQ' ELSE H.""DocCur"" END AS ""Moneda"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN H.""DocTotal""-H.""VatSum"" ELSE H.""DocTotalFC""-H.""VatSumFC"" END AS ""Subtotal"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN H.""VatSum"" ELSE H.""VatSumFC"" END AS ""Impuesto"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN H.""DocTotal"" ELSE H.""DocTotalFC"" END AS ""Total"", CASE WHEN H.""CANCELED""='Y' THEN 'Cancelado' WHEN H.""DocStatus""='O' THEN 'Abierto' ELSE 'Cerrado' END AS ""Estado"" FROM " + s + ".\"" + tabla + "\" H LEFT JOIN " + s + ".\"OSLP\" S ON S.\"SlpCode\"=H.\"SlpCode\" WHERE H.\"DocEntry\"=? AND " + PermisoSap(empresa,"H.\"SlpCode\"");
+                result["Principal"] = ConsultaHana(encabezado, ClaveHana(clave, true));
                 if (result["Principal"].Rows.Count == 0) return result;
-                string lineas = @"SELECT L.""ItemCode"" AS ""CodigoProducto"", L.""Dscription"" AS ""Producto"", L.""Quantity"" AS ""Cantidad"", L.""unitMsr"" AS ""Unidad"", L.""Price"" AS ""PrecioUnitario"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN L.""LineTotal"" ELSE L.""TotalFrgn"" END AS ""Importe"" FROM " + s + ".\"" + secundaria + "\" L JOIN " + s + ".\"" + tabla + "\" H ON H.\"DocEntry\"=L.\"DocEntry\" WHERE L.\"DocEntry\"=? ORDER BY L.\"LineNum\" LIMIT 100";
-                result["Productos"] = HanaHelper.EjecutarConsulta(lineas, ClaveHana(clave, true));
+                string lineas = @"SELECT L.""ItemCode"" AS ""CodigoProducto"", L.""Dscription"" AS ""Producto"", L.""Quantity"" AS ""Cantidad"", L.""unitMsr"" AS ""Unidad"", L.""Price"" AS ""PrecioUnitario"", CASE WHEN H.""DocCur"" IN ('QTZ','Q','GTQ') THEN L.""LineTotal"" ELSE L.""TotalFrgn"" END AS ""Importe"" FROM " + s + ".\"" + secundaria + "\" L JOIN " + s + ".\"" + tabla + "\" H ON H.\"DocEntry\"=L.\"DocEntry\" WHERE L.\"DocEntry\"=? AND " + PermisoSap(empresa,"H.\"SlpCode\"") + " ORDER BY L.\"LineNum\" LIMIT 100";
+                result["Productos"] = ConsultaHana(lineas, ClaveHana(clave, true));
                 return result;
             }
-            result["Principal"] = HanaHelper.EjecutarConsulta("SELECT * FROM " + s + ".\"" + tabla + "\" WHERE " + condicion, ClaveHana(clave, numerica));
+            result["Principal"] = ConsultaHana("SELECT * FROM " + s + ".\"" + tabla + "\" WHERE " + condicion, ClaveHana(clave, numerica));
             if (result["Principal"].Rows.Count == 0) return result;
             if (secundaria != null)
             {
                 string secCondicion = "\"" + filtroSecundario + "\"=?";
-                result["Relacionados"] = HanaHelper.EjecutarConsulta("SELECT * FROM " + s + ".\"" + secundaria + "\" WHERE " + secCondicion + " LIMIT 100", ClaveHana(clave, numerica));
+                result["Relacionados"] = ConsultaHana("SELECT * FROM " + s + ".\"" + secundaria + "\" WHERE " + secCondicion + " LIMIT 100", ClaveHana(clave, numerica));
             }
-            if (tipo == "clientes") result["Contactos"] = HanaHelper.EjecutarConsulta("SELECT * FROM " + s + ".\"OCPR\" WHERE \"CardCode\"=? LIMIT 100", ClaveHana(clave, false));
-            if (tipo == "productos") result["Precios"] = HanaHelper.EjecutarConsulta("SELECT * FROM " + s + ".\"ITM1\" WHERE \"ItemCode\"=? LIMIT 100", ClaveHana(clave, false));
+            if (tipo == "clientes") result["Contactos"] = ConsultaHana("SELECT * FROM " + s + ".\"OCPR\" WHERE \"CardCode\"=? LIMIT 100", ClaveHana(clave, false));
+            if (tipo == "productos") result["Precios"] = ConsultaHana("SELECT * FROM " + s + ".\"ITM1\" WHERE \"ItemCode\"=? LIMIT 100", ClaveHana(clave, false));
             return result;
         }
 
         public Dictionary<string, DataTable> DetalleSql(string tipo, string empresa, string clave)
         {
+            ValidarEmpresa(empresa);
             if (!EmpresaIds.ContainsKey(empresa) || clave.Length > 60) throw new ArgumentException("Clave inválida.");
             string tabla, llave, columnas;
             switch (tipo)
@@ -311,11 +318,13 @@ namespace DiamDev.Give.DAL
                 case "pedidosSql": tabla = "Pedido_K66"; llave = "Pedido_Id"; columnas = "Pedido_Id,Empresa_Id,Tipo_Pedido_Id,Estado_Id,ID_K66,Nit,Nombre,Direccion,Direccion_Entrega,Orden_Compra_Cliente,Termino_Entrega,Vendedor,Moneda,Sincronizado,Fecha_Hora_Pedido,Fecha_Hora_Sincronizacion,Fecha_Prometida,Fecha"; break;
                 default: throw new ArgumentException("Detalle inválido.");
             }
+            if (tipo != "pedidosSql" && tipo != "agentesSql") throw new ArgumentException("Consulta en desarrollo.");
             var tablas = new Dictionary<string, DataTable>();
             using (var cn = AbrirSql())
             {
-                using (var cmd = new SqlCommand("SELECT " + columnas + " FROM dbo." + tabla + " WHERE Empresa_Id=@empresa AND " + llave + "=@clave", cn))
+                using (var cmd = new SqlCommand("SELECT " + columnas + " FROM dbo." + tabla + " WHERE Empresa_Id=@empresa AND " + llave + "=@clave AND " + PermisoSql("Empresa_Id",tipo == "pedidosSql" ? "Vendedor" : "Nombre",tipo == "agentesSql"), cn))
                 {
+                    ParametrosAlcanceSql(cmd);
                     cmd.Parameters.Add("@empresa", SqlDbType.BigInt).Value = EmpresaIds[empresa];
                     if (tipo == "productosSql") cmd.Parameters.Add("@clave", SqlDbType.NVarChar, 60).Value = clave;
                     else

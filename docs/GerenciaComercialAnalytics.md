@@ -10,6 +10,20 @@ La presentación usa las superficies claras, bordes, controles y azul institucio
 - Dashboard de agentes: selector por empresa y SlpCode, indicadores, tendencia, diez clientes principales y diez resultados producto/unidad. “Explorar todos los productos” abre el detalle paginado del agente.
 - Consultas operativas y reportes: /GerenciaComercial/Operaciones conserva el panel previo, sus consultas SAP/SQL, análisis y reportes existentes.
 
+## Alcance por Usuario_Empresa
+
+El permiso existente Control.GerenciaComercial.Ver habilita el módulo. Los datos disponibles se limitan a las asignaciones del usuario autenticado obtenidas mediante UsuarioEmpresaBL.ObtenerPorUsuarioId; el navegador no proporciona la identidad ni el conjunto autorizado. No se agregan permisos ni excepciones por rol.
+
+Cada vínculo se identifica por empresa y SlpCode. Los códigos numéricos y el formato código-nombre se normalizan y deduplican por esa pareja. Los registros que contienen solo un nombre se resuelven contra OSLP con parámetros y solo se aceptan si hay una coincidencia única en su empresa. Asignaciones desconocidas, incompletas o ambiguas se omiten con un aviso. Sin asignaciones válidas o ante un fallo de validación no se consultan movimientos comerciales.
+
+Alcance devuelve únicamente las empresas y los agentes vinculados. Una única empresa y un único agente se seleccionan automáticamente; los demás usuarios pueden consultar su consolidado y perfiles individuales. “Todos” significa todos sus agentes asignados. Los agentes sin movimientos siguen disponibles en el selector. Se conserva la interfaz y el filtro de familias PT.
+
+Los predicados se aplican en SAP/SQL antes de agrupar, contar, calcular participaciones y paginar. Las ventas, créditos y pedidos SAP se atribuyen al SlpCode del documento; la cartera y los cobros operativos se restringen a la asignación actual del cliente en OCRD. El catálogo operativo de productos se limita a artículos de facturas autorizadas. Las participaciones usan el resultado de los agentes autorizados de cada empresa y moneda, antes de los filtros del detalle.
+
+En POS, Pedido_K66.Vendedor es texto. El alcance compara empresa y código completo asignado o nombre SAP inequívoco, utilizando parámetros y comparación binaria. Los nombres SAP vacíos o duplicados no autorizan una coincidencia por nombre. Un fallo al resolver esa correspondencia bloquea la consulta SQL; no existe una alternativa de acceso general.
+
+La protección cubre Analytics, Consultas operativas, históricos, comparativos, avances, detalles y exportaciones Excel/PDF. Solicitudes directas a empresas o agentes ajenos reciben HTTP 403. Los detalles verifican la pertenencia del encabezado antes de consultar sus renglones o contactos. La caché del resumen incorpora usuario y huella de sus asignaciones, calculadas en cada solicitud. No requiere migraciones ni nuevas claves de configuración.
+
 ## Datos y criterios
 Se consultan OINV/INV1 menos ORIN/RIN1, sin documentos cancelados, solo documentos de artículos y líneas con ItemCode. Las fechas inclusivas usan DocDate; la comparación corresponde a las mismas fechas del año anterior y admite hasta un año. La tendencia conserva mes y año para rangos que cruzan diciembre.
 
@@ -17,7 +31,7 @@ GTQ usa LineTotal para documentos Q/QTZ/GTQ; USD usa TotalFrgn para documentos U
 
 La cobertura predeterminada es Completa. “Exclusiones Analytics” reproduce las exclusiones explícitas del origen: cliente CL0149 y vendedores OTROS/EMPLEADOS. Local/Exportación conserva el criterio del origen: prefijo CL del código del cliente. No equivale al frente comercial del usuario.
 
-Los agentes se identifican con Empresa|SlpCode; nombres iguales no se fusionan. Los conteos de clientes y productos distinguen empresa y solo cuentan líneas con importe actual no cero. Las cantidades se agrupan por unidad de venta, sin sumar medidas distintas. La participación usa el total de la empresa y moneda antes de filtrar el detalle. Base anterior cero muestra N/D; base negativa usa el valor absoluto para calcular variación. Las participaciones con importes negativos se muestran como importes en lugar de un anillo engañoso.
+Los agentes se identifican con Empresa|SlpCode; nombres iguales no se fusionan. Los conteos de clientes y productos distinguen empresa y solo cuentan líneas con importe actual no cero. Las cantidades se agrupan por unidad de venta, sin sumar medidas distintas. La participación usa el total de los agentes autorizados de la empresa y moneda antes de filtrar el detalle. Base anterior cero muestra N/D; base negativa usa el valor absoluto para calcular variación. Las participaciones con importes negativos se muestran como importes en lugar de un anillo engañoso.
 
 ## Familias PT de BOLIK
 
@@ -29,6 +43,7 @@ Todas las familias PT están seleccionadas inicialmente. Se pueden elegir varias
 
 ## Servicios y exportaciones
 Todos los endpoints heredan Control.GerenciaComercial.Ver y Authorize del controlador. No se crean permisos nuevos.
+- Alcance: empresas y agentes asignados al usuario autenticado, estado sin vínculos y advertencias de configuración.
 - AnalyticsPanel: general, tendencia, agentes, cinco resultados producto/unidad y conteos. Máximo 10,000 agentes, con error visible si se supera.
 - AnalyticsDetalle: hasta 100 filas por página, filtros y orden parametrizados o restringidos a columnas conocidas.
 - AnalyticsFamilias: catálogo PT de BOLIK, de solo lectura y bajo el mismo permiso comercial.
@@ -39,6 +54,8 @@ Todos los endpoints heredan Control.GerenciaComercial.Ver y Authorize del contro
 Las consultas de datos son SELECT, con schemas HanaSchema.* existentes y parámetros ODBC. SQL POS se mantiene disponible en Consultas operativas y no se suma a SAP. Se eliminaron los datasets ilustrativos del frontend; un fallo de fuente se informa y deshabilita exportación.
 
 ## Verificación
+Las pruebas de alcance cubren uno y varios agentes, códigos iguales entre empresas, deduplicación, nombres sin prefijo y ambiguos, ausencia de vínculos, consultas manipuladas a los endpoints y parámetros de SAP/POS. Las pruebas de interfaz verifican que las fuentes esperen a la validación, los selectores se limiten a las asignaciones y el perfil individual se seleccione automáticamente. Edge añade escenarios de un agente, sin asignaciones y error de validación, además de los seis casos visuales existentes.
+
 Ejecutar Tests/GerenciaComercial/run.ps1 para compilación, filtros, permisos, SQL generado, PDF previo, Razor y pruebas existentes. Incluye validación de códigos PT, pertenencia al catálogo, orden posicional ODBC, alcance de los cinco bloques del perfil y lectura del Excel generado. Ejecutar Tests/GerenciaComercial/analytics-browser-smoke.ps1 para las siete vistas, búsqueda, paginación, identidad de agentes, moneda, texto seguro, estilos y apertura de impresión en Edge con datos simulados. Verifica familias múltiples, selección mínima, respuesta atrasada, catálogo vacío/fallido, recuperación y conservación del contexto en el detalle. El script conserva el HTML de prueba en TEMP para revisión visual; esos datos no se despliegan.
 
 La prueba de navegador carga las hojas de estilo del layout real, incluyendo Bootstrap, main.css, main-responsive.css, Site.css y ui-shell.css, dentro de una estructura con encabezado, menú y contenedor de contenido. Ejecuta las siete vistas a 1440, 1366, 1024, 768 y 390 px, menú compacto y zoom del 125 %. Comprueba alineación sin doble margen, superficies claras, importes largos, foco y activación por teclado, filtros desplegables, estados vacíos/error/recuperación, impresión sin margen lateral y ausencia de desbordamiento fuera de las tablas. El helper analytics-layout-browser.test.js usa DevTools de Edge sin paquetes adicionales y guarda capturas de dashboard, clientes, perfil y selector PT de BOLIK.

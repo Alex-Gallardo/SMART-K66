@@ -56,6 +56,7 @@
         });
     }
     async function load() {
+        if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         try { validate(); } catch (error) { setStatus(error.message, true); return; }
         var request = ++state.request;
         state.data = null;
@@ -237,5 +238,5 @@
     state.periods = [{ id: ++serial, desde: prior + "-01-01", hasta: cutoff(prior), label: prior + " · al mismo corte" }, { id: ++serial, desde: current + "-01-01", hasta: date(today), label: current + " · a la fecha" }];
     get("gc-advance-year").min = String(current - 10); get("gc-advance-year").max = String(current); get("gc-advance-year").value = String(current - 2);
     get("gc-advance-from").value = date(new Date(current - 2, 0, 1)); get("gc-advance-to").value = date(new Date(current - 2, 11, 31));
-    renderPeriods(); load();
+    renderPeriods(); root.addEventListener("gc-access-ready",load); load();
 }());

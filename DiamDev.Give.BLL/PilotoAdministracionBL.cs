@@ -8,8 +8,11 @@ namespace DiamDev.Give.BLL
         public PilotoAdminLista Listar(string actor, string buscar)
         { return new PilotoAdministracionDA().Listar(actor, buscar); }
 
-        public PilotoAdminEdicion Obtener(string actor, long usuarioId)
-        { return new PilotoAdministracionDA().Obtener(actor, usuarioId); }
+        public PilotoAdminEdicion Obtener(string actor, long usuarioId, PilotoAdminGuardar intento = null)
+        { return new PilotoAdministracionDA().Obtener(actor, usuarioId, intento); }
+
+        public PilotoAdminFlota ObtenerFlota(string actor, long usuarioId, bool cuentaEmpresa, string nombreEmpresa, int? empleadoRowId)
+        { return new PilotoAdministracionDA().ObtenerFlota(actor, usuarioId, cuentaEmpresa, nombreEmpresa, empleadoRowId); }
 
         public void Guardar(string actor, PilotoAdminGuardar modelo)
         { new PilotoAdministracionDA().Guardar(actor, modelo); }

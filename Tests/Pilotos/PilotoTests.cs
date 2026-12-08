@@ -314,8 +314,49 @@ internal static class PilotoTests
             var adminFilter=new ActionExecutingContext(adminController.ControllerContext,adminAction,new Dictionary<string,object>());
             typeof(PilotoController).GetMethod("OnActionExecuting",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(adminController,new object[]{adminFilter});
             Check(adminFilter.Result==null && object.Equals(adminController.ViewData["EsAdministracion"],true),"administracion no exige sesion especial de piloto");
+            var flotaAction=new ReflectedActionDescriptor(typeof(PilotoController).GetMethod("VehiculosConfigurar"),"VehiculosConfigurar",new ReflectedControllerDescriptor(typeof(PilotoController)));
+            var flotaFilter=new ActionExecutingContext(adminController.ControllerContext,flotaAction,new Dictionary<string,object>());
+            typeof(PilotoController).GetMethod("OnActionExecuting",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(adminController,new object[]{flotaFilter});
+            Check(flotaFilter.Result==null && object.Equals(adminController.ViewData["EsAdministracion"],true),"consulta de placas usa el flujo de administración");
+            FlotasAdministracion();
             Console.WriteLine("OK: "+comprobaciones+" comprobaciones de reglas, paginacion, formulario y desafio."); return 0;
         } catch(Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+
+    static void FlotasAdministracion()
+    {
+        var catalogo=new[] {
+            new PilotoAdminVehiculo {Placa="C-001",Marca="KIA",Linea=" K66 "},
+            new PilotoAdminVehiculo {Placa="C-002",Marca="HINO",Empresa="K66"},
+            new PilotoAdminVehiculo {Placa="C-003",Marca="SIN FLOTA"},
+            new PilotoAdminVehiculo {Placa="C-101",Marca="TRANSPORTE OSORIO",Linea="RENTADO",Empresa="K66"},
+            new PilotoAdminVehiculo {Placa="C-102",Marca="OSORIO SALES LUIS FERNANDO-TRANSPORTE OSORIO",Linea="rentado",Empresa="TRANSPORTES OSORIO"},
+            new PilotoAdminVehiculo {Placa="C-201",Marca="TRANSPORTE OSORIO EXPRESS",Linea="RENTADO"},
+            new PilotoAdminVehiculo {Placa="C-301",Marca="HINO",Empresa="TRANSPORTE DEMO",Linea="RENTADO"},
+            new PilotoAdminVehiculo {Placa="C-302",Marca="HINO",Empresa="OTRA EMPRESA",Linea="RENTADO"},
+            new PilotoAdminVehiculo {Placa="DUPLICADA",Marca="TRANSPORTE OSORIO",Linea="RENTADO"},
+            new PilotoAdminVehiculo {Placa="DUPLICADA",Marca="TRANSPORTE OSORIO EXPRESS",Linea="RENTADO"}
+        };
+        var vacias=new string[0];
+        var propia=PilotoAdminFlotaReglas.Resolver(catalogo,"EMPLEADO DEMO",false,null,vacias,vacias);
+        Check(propia.Vehiculos.Select(v=>v.Codigo).SequenceEqual(new[]{"C-001","C-002"}),"piloto propio solo ve K66, incluso si un rentado tiene empresa K66");
+        var empresa=PilotoAdminFlotaReglas.Resolver(catalogo,null,true," transporte  Osorio ",new[]{"C-002","C-101","C-INACTIVA"},new[]{"C-101","C-201"});
+        Check(empresa.Vehiculos.Select(v=>v.Codigo).SequenceEqual(new[]{"C-101","C-102"}) && empresa.Vehiculos[0].Seleccionado && !empresa.Vehiculos[1].Seleccionado,"empresa ve sus placas sin incluir transportistas similares ni placas ambiguas");
+        Check(empresa.PlacasFueraDeFlota.SequenceEqual(new[]{"C-002","C-INACTIVA"}),"el alta previa ajena o retirada del catálogo se muestra para corregir");
+        var rentado=PilotoAdminFlotaReglas.Resolver(catalogo,"TRANSPORTE OSORIO EXPRESS-LESTER",false,null,vacias,vacias);
+        Check(rentado.Vehiculos.Select(v=>v.Codigo).SequenceEqual(new[]{"C-201"}),"piloto rentado individual se identifica por prefijo completo del transporte");
+        var desconocida=PilotoAdminFlotaReglas.Resolver(catalogo,"TRANSPORTE FALTANTE - JUAN",false,null,vacias,vacias);
+        Check(desconocida.Nombre==null && desconocida.Vehiculos.Length==0,"piloto de una empresa desconocida no recibe placas propias");
+        Check(PilotoAdminFlotaReglas.Resolver(catalogo,null,true,"OSORIO",vacias,vacias).Vehiculos.Length==0,"referencia parcial no devuelve ninguna flota");
+        var empresaPorPropietario=PilotoAdminFlotaReglas.Resolver(catalogo,null,true,"TRANSPORTE DEMO",vacias,vacias);
+        Check(empresaPorPropietario.Vehiculos.Select(v=>v.Codigo).SequenceEqual(new[]{"C-301"}),"la marca comercial compartida no mezcla flotas rentadas");
+        var formulario=new PilotoAdminGuardar {Placas=new[]{"C-001"},RetirarPlacas=vacias};
+        Rechaza(()=>PilotoAdminFlotaReglas.Validar(formulario,empresa),409,"guardado rechaza placa ajena aunque se envíe en el formulario");
+        formulario.Placas=new[]{"C-101"};
+        Rechaza(()=>PilotoAdminFlotaReglas.Validar(formulario,empresa),409,"guardado exige confirmación antes de retirar vínculos incompatibles");
+        formulario.RetirarPlacas=new[]{"c-002","C-INACTIVA"};
+        PilotoAdminFlotaReglas.Validar(formulario,empresa);
+        Rechaza(()=>PilotoAdminFlotaReglas.Validar(formulario,desconocida),409,"guardado rechaza empresa sin correspondencia en catálogo");
     }
 
     static int Empresa()

@@ -129,19 +129,53 @@ try {
     }
     $companyConfig=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'bin/configurar-empresa.html') -Raw
     $companyProbe=@'
+<script>
+window.fetch=function(url){
+    var company=url.searchParams.get('cuentaEmpresa')==='true';
+    var name=url.searchParams.get('nombreEmpresa');
+    var individual=url.searchParams.get('empleadoRowId');
+    var slow=name==='TRANSPORTE LENTO';
+    var fleet=company ? name : individual ? 'K66' : null;
+    var vehicles=fleet ? [ {Codigo:company ? slow ? 'C-LENTO' : 'C-201' : 'C-001',Nombre:fleet,Seleccionado:false} ] : [];
+    return new Promise(function(resolve){setTimeout(function(){resolve({ok:true,json:function(){
+        return Promise.resolve({Nombre:fleet,Vehiculos:vehicles,PlacasFueraDeFlota:[],Mensaje:fleet||'Elige un piloto'});
+    }});},slow?1000:0);});
+};
+</script>
 <script src="__SCRIPT_URI__"></script>
 <script>
-(function(){try {
+(async function(){try {
+    function check(ok,message){if(!ok) throw new Error(message);}
+    function wait(ms){return new Promise(function(resolve){setTimeout(resolve,ms);});}
     var form=document.getElementById('pilot-admin-form');
     var company=form.querySelector('input[name=CuentaEmpresa][type=checkbox]');
     var employee=form.querySelector('#EmpleadoRowId');
     var centers=form.querySelector('#individual-pilot-centers');
+    var name=form.querySelector('#NombreEmpresa');
+    var submit=form.querySelector('button[type=submit]');
     if(!company.checked || !employee.disabled || employee.required || !centers.hidden) throw new Error('La empresa aún exige empleado o centro');
     if(document.documentElement.scrollWidth>innerWidth+1) throw new Error('Desbordamiento horizontal');
+    check(form.querySelector('input[name=Placas][value="C-101"]:checked'), 'Falta la placa guardada de la empresa');
+    check(!form.querySelector('input[name=Placas][value="C-001"]'), 'La empresa muestra una placa propia');
+    check(form.querySelector('input[name=RetirarPlacas][value="C-001"]:not(:checked)'), 'El retiro debe ser explícito');
     company.click();
     if(employee.disabled || !employee.required || centers.hidden) throw new Error('El piloto individual no recupera sus campos');
+    check(submit.disabled && !form.querySelector('input[name=Placas]'), 'El cambio dejó habilitada una placa obsoleta');
+    employee.value='101';
+    employee.dispatchEvent(new Event('change'));
+    await wait(50);
+    check(form.querySelector('input[name=Placas][value="C-001"]') && !submit.disabled, 'No se cargó la flota propia');
     company.click();
     if(!employee.disabled || !centers.hidden) throw new Error('La empresa no recupera sus campos');
+    name.value='TRANSPORTE LENTO';
+    name.dispatchEvent(new Event('input'));
+    await wait(350);
+    name.value='OTRO TRANSPORTE';
+    name.dispatchEvent(new Event('input'));
+    await wait(350);
+    check(form.querySelector('input[name=Placas][value="C-201"]') && !submit.disabled, 'No se cargó la nueva empresa');
+    await wait(750);
+    check(form.querySelectorAll('input[name=Placas]').length===1 && !form.querySelector('input[value="C-LENTO"]'), 'Una respuesta obsoleta repuso placas de otro transporte');
     document.documentElement.setAttribute('data-company-config-smoke','PASS');
 } catch(error){document.documentElement.setAttribute('data-company-config-smoke','FAIL: '+error.message);}})();
 </script>

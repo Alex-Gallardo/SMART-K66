@@ -133,7 +133,7 @@ ORDER BY CASE WHEN p.Activo=1 THEN 0 WHEN p.Usuario_Id IS NULL THEN 1 ELSE 2 END
             return resultado;
         }
 
-        public PilotoAdminEdicion Obtener(string actor, long usuarioId)
+        public PilotoAdminEdicion Obtener(string actor, long usuarioId, PilotoAdminGuardar intento = null)
         {
             if (usuarioId <= 0) throw new PilotoException(404, "Usuario no disponible.");
             var resultado = new PilotoAdminEdicion();
@@ -143,18 +143,41 @@ ORDER BY CASE WHEN p.Activo=1 THEN 0 WHEN p.Usuario_Id IS NULL THEN 1 ELSE 2 END
                 Autorizar(cn, tx, actor); ExigirInstalacion(cn, tx);
                 resultado.Usuario = LeerUsuario(cn, tx, usuarioId);
                 if (resultado.Usuario == null) throw new PilotoException(404, "Usuario no disponible.");
-                resultado.Formulario = new PilotoAdminGuardar {
+                var vinculadas = LeerPlacasVinculadas(cn, tx, usuarioId);
+                resultado.Formulario = intento ?? new PilotoAdminGuardar {
                     UsuarioId = usuarioId, EmpleadoRowId = resultado.Usuario.EmpleadoRowId,
                     CodigoOperador = resultado.Usuario.CodigoOperador, Activo = resultado.Usuario.VinculoActivo == true,
                     CuentaEmpresa = resultado.Usuario.CuentaEmpresa, NombreEmpresa = resultado.Usuario.NombreEmpresa,
                     Centros = LeerCodigos(cn, tx, "SELECT Centro_Dist Codigo FROM dbo.PilotoCentro WHERE Usuario_Id=@u ORDER BY Centro_Dist;", usuarioId),
-                    Placas = LeerCodigos(cn, tx, "SELECT Placa Codigo FROM dbo.PilotoVehiculo WHERE Usuario_Id=@u AND Activo=1 ORDER BY Placa;", usuarioId)
+                    Placas = vinculadas
                 };
+                PilotoAdminReglas.Normalizar(resultado.Formulario);
                 CargarCatalogos(cn, tx, resultado);
+                resultado.Flota = CargarFlota(cn, tx, resultado.Formulario, vinculadas, resultado.Formulario.Placas);
                 CargarRutas(cn, tx, resultado);
                 tx.Commit();
             }
             return resultado;
+        }
+
+        public PilotoAdminFlota ObtenerFlota(string actor, long usuarioId, bool cuentaEmpresa, string nombreEmpresa, int? empleadoRowId)
+        {
+            using (var cn = Abrir())
+            using (var tx = cn.BeginTransaction(IsolationLevel.ReadCommitted))
+            {
+                Autorizar(cn, tx, actor); ExigirInstalacion(cn, tx);
+                if (LeerUsuario(cn, tx, usuarioId) == null) throw new PilotoException(404, "Usuario no disponible.");
+                var formulario = new PilotoAdminGuardar { CuentaEmpresa = cuentaEmpresa, NombreEmpresa = nombreEmpresa, EmpleadoRowId = empleadoRowId };
+                var vinculadas = LeerPlacasVinculadas(cn, tx, usuarioId);
+                var flota = CargarFlota(cn, tx, formulario, vinculadas, vinculadas);
+                tx.Commit();
+                return flota;
+            }
+        }
+
+        private static string[] LeerPlacasVinculadas(SqlConnection cn, SqlTransaction tx, long usuarioId)
+        {
+            return LeerCodigos(cn, tx, "SELECT Placa Codigo FROM dbo.PilotoVehiculo WHERE Usuario_Id=@u AND Activo=1 ORDER BY Placa;", usuarioId);
         }
 
         private PilotoAdminUsuario LeerUsuario(SqlConnection cn, SqlTransaction tx, long usuarioId)
@@ -217,19 +240,28 @@ ORDER BY CASE WHEN e.ROWID=@actual THEN 0 ELSE 1 END,e.NOMBRE;";
             {
                 var codigo = Texto(r, "Codigo"); modelo.Centros.Add(new PilotoAdminOpcion { Codigo = codigo, Nombre = codigo, Activo = true, Seleccionado = modelo.Formulario.Centros.Contains(codigo, StringComparer.OrdinalIgnoreCase) });
             }
-            var vehiculoSql = @"SELECT TOP (500) v.PLACA,v.ESTADO,v.MARCA,v.LINEA,v.TIPO,v.EMPRESA FROM " + apk + @".dbo.RT_VEHICULOS v
-WHERE v.ESTADO=1 OR EXISTS(SELECT 1 FROM dbo.PilotoVehiculo pv WHERE pv.Usuario_Id=@u AND pv.Placa=v.PLACA COLLATE DATABASE_DEFAULT)
-ORDER BY CASE WHEN EXISTS(SELECT 1 FROM dbo.PilotoVehiculo pv WHERE pv.Usuario_Id=@u AND pv.Placa=v.PLACA COLLATE DATABASE_DEFAULT AND pv.Activo=1) THEN 0 ELSE 1 END,v.PLACA;";
-            using (var cmd = Comando(cn, tx, vehiculoSql))
+        }
+
+        private PilotoAdminFlota CargarFlota(SqlConnection cn, SqlTransaction tx, PilotoAdminGuardar modelo,
+            string[] vinculadas, string[] seleccionadas)
+        {
+            string piloto = null;
+            if (!modelo.CuentaEmpresa && modelo.EmpleadoRowId.HasValue)
             {
-                Param(cmd, "@u", SqlDbType.BigInt, modelo.Usuario.UsuarioId);
-                using (var r = cmd.ExecuteReader()) while (r.Read())
+                using (var cmd = Comando(cn, tx, "SELECT NOMBRE FROM " + apk + ".dbo.RT_EMPLEADOS WHERE ROWID=@e AND CARGO=N'PILOTO' AND ESTADO=1;"))
                 {
-                    var placa = Texto(r, "PLACA");
-                    var detalle = string.Join(" · ", new[] { Texto(r, "MARCA"), Texto(r, "LINEA"), Texto(r, "TIPO"), Texto(r, "EMPRESA") }.Where(v => !string.IsNullOrWhiteSpace(v)));
-                    modelo.Vehiculos.Add(new PilotoAdminOpcion { Codigo = placa, Nombre = detalle, Activo = r["ESTADO"] != DBNull.Value && Convert.ToBoolean(r["ESTADO"], CultureInfo.InvariantCulture), Seleccionado = modelo.Formulario.Placas.Contains(placa, StringComparer.OrdinalIgnoreCase) });
+                    Param(cmd, "@e", SqlDbType.Int, modelo.EmpleadoRowId);
+                    piloto = Convert.ToString(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
                 }
             }
+            var catalogo = new List<PilotoAdminVehiculo>();
+            using (var cmd = Comando(cn, tx, "SELECT PLACA,MARCA,LINEA,TIPO,EMPRESA FROM " + apk + ".dbo.RT_VEHICULOS WHERE ESTADO=1;"))
+            using (var r = cmd.ExecuteReader()) while (r.Read())
+                catalogo.Add(new PilotoAdminVehiculo {
+                    Placa = Texto(r, "PLACA"), Marca = Texto(r, "MARCA"), Linea = Texto(r, "LINEA"),
+                    Tipo = Texto(r, "TIPO"), Empresa = Texto(r, "EMPRESA")
+                });
+            return PilotoAdminFlotaReglas.Resolver(catalogo, piloto, modelo.CuentaEmpresa, modelo.NombreEmpresa, vinculadas, seleccionadas);
         }
 
         private void CargarRutas(SqlConnection cn, SqlTransaction tx, PilotoAdminEdicion modelo)
@@ -329,9 +361,11 @@ AND NOT EXISTS(SELECT 1 FROM " + apk + @".dbo.RT_EMPLEADOS otro WHERE otro.CARGO
             foreach (var centro in m.Activo ? m.Centros : new string[0])
                 using (var cmd = Comando(cn, tx, "SELECT COUNT(*) FROM " + apk + ".dbo.RT_RUTAS WHERE CENTRO_DIST=@valor;"))
                 { Param(cmd, "@valor", SqlDbType.NVarChar, centro, 15); if ((int)cmd.ExecuteScalar() == 0) throw new PilotoException(409, "Uno de los centros ya no está disponible."); }
-            foreach (var placa in m.Activo ? m.Placas : new string[0])
-                using (var cmd = Comando(cn, tx, "SELECT COUNT(*) FROM " + apk + ".dbo.RT_VEHICULOS WHERE PLACA=@valor AND (@activo=0 OR ESTADO=1);"))
-                { Param(cmd, "@valor", SqlDbType.NVarChar, placa, 15); Param(cmd, "@activo", SqlDbType.Bit, m.Activo); if ((int)cmd.ExecuteScalar() != 1) throw new PilotoException(409, "Uno de los vehículos ya no está disponible."); }
+            if (m.Activo)
+            {
+                var flota = CargarFlota(cn, tx, m, LeerPlacasVinculadas(cn, tx, m.UsuarioId), m.Placas);
+                PilotoAdminFlotaReglas.Validar(m, flota);
+            }
         }
 
         private static void PrepararDesactivacion(SqlConnection cn, SqlTransaction tx, PilotoAdminGuardar m)
@@ -360,7 +394,7 @@ AND NOT EXISTS(SELECT 1 FROM " + apk + @".dbo.RT_EMPLEADOS otro WHERE otro.CARGO
             }
             var cambio = !anteriorActivo.HasValue || anteriorEmpleado != m.EmpleadoRowId || !string.Equals(anteriorOperador, m.CodigoOperador, StringComparison.Ordinal) || anteriorActivo != m.Activo;
             if (!cambio) return;
-            if (!anteriorEmpleado.HasValue)
+            if (!anteriorActivo.HasValue)
                 using (var cmd = Comando(cn, tx, "INSERT dbo.PilotoVinculo(Usuario_Id,Empleado_RowId,Codigo_Operador,Activo,ModificadoUtc,ModificadoPor) VALUES(@u,@e,@op,@activo,SYSUTCDATETIME(),@actor);"))
                 { ParametrosVinculo(cmd, actor, m); cmd.ExecuteNonQuery(); }
             else

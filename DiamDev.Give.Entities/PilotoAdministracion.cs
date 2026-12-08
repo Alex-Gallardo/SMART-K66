@@ -56,9 +56,28 @@ namespace DiamDev.Give.Entities
         public bool Activo { get; set; }
         public string[] Centros { get; set; }
         public string[] Placas { get; set; }
+        public string[] RetirarPlacas { get; set; }
         public string Motivo { get; set; }
         public bool CuentaEmpresa { get; set; }
         public string NombreEmpresa { get; set; }
+    }
+
+    public sealed class PilotoAdminVehiculo
+    {
+        public string Placa { get; set; }
+        public string Marca { get; set; }
+        public string Linea { get; set; }
+        public string Tipo { get; set; }
+        public string Empresa { get; set; }
+    }
+
+    public sealed class PilotoAdminFlota
+    {
+        public string Nombre { get; set; }
+        public string[] Transportistas { get; set; }
+        public PilotoAdminOpcion[] Vehiculos { get; set; }
+        public string[] PlacasFueraDeFlota { get; set; }
+        public string Mensaje { get; set; }
     }
 
     public sealed class PilotoAdminEdicion
@@ -67,12 +86,12 @@ namespace DiamDev.Give.Entities
         public PilotoAdminGuardar Formulario { get; set; }
         public List<PilotoAdminEmpleado> Empleados { get; set; }
         public List<PilotoAdminOpcion> Centros { get; set; }
-        public List<PilotoAdminOpcion> Vehiculos { get; set; }
+        public PilotoAdminFlota Flota { get; set; }
         public List<PilotoRuta> Rutas { get; set; }
         public PilotoAdminEdicion()
         {
             Empleados = new List<PilotoAdminEmpleado>(); Centros = new List<PilotoAdminOpcion>();
-            Vehiculos = new List<PilotoAdminOpcion>(); Rutas = new List<PilotoRuta>();
+            Rutas = new List<PilotoRuta>();
         }
     }
 
@@ -96,6 +115,7 @@ namespace DiamDev.Give.Entities
             modelo.NombreEmpresa = Limpiar(modelo.NombreEmpresa);
             modelo.Centros = NormalizarLista(modelo.Centros);
             modelo.Placas = NormalizarLista(modelo.Placas);
+            modelo.RetirarPlacas = NormalizarLista(modelo.RetirarPlacas);
         }
 
         public static void Validar(PilotoAdminGuardar modelo)
@@ -126,6 +146,95 @@ namespace DiamDev.Give.Entities
         }
 
         private static string Limpiar(string valor) { return string.IsNullOrWhiteSpace(valor) ? null : valor.Trim(); }
+    }
+
+    public static class PilotoAdminFlotaReglas
+    {
+        private static readonly StringComparer Comparador = StringComparer.OrdinalIgnoreCase;
+        private const string Propia = "K66";
+
+        public static PilotoAdminFlota Resolver(IEnumerable<PilotoAdminVehiculo> catalogo, string piloto,
+            bool cuentaEmpresa, string nombreEmpresa, IEnumerable<string> vinculadas, IEnumerable<string> seleccionadas)
+        {
+            var vehiculos = catalogo.Where(v => !string.IsNullOrWhiteSpace(v.Placa)).ToArray();
+            var transportistas = vehiculos.Select(Transportista).Where(n => n != null)
+                .Distinct(Comparador).OrderBy(n => n, Comparador).ToArray();
+            var flota = cuentaEmpresa
+                ? transportistas.FirstOrDefault(n => Comparador.Equals(n, Nombre(nombreEmpresa)))
+                : FlotaDelPiloto(piloto, transportistas);
+            var opciones = vehiculos.GroupBy(v => v.Placa, Comparador).Where(g => g.Count() == 1)
+                .Select(g => g.Single()).Where(v => flota != null && Comparador.Equals(flota, FlotaDelVehiculo(v)))
+                .OrderBy(v => v.Placa, Comparador).Select(v => new PilotoAdminOpcion {
+                    Codigo = v.Placa, Activo = true, Seleccionado = seleccionadas.Contains(v.Placa, Comparador),
+                    Nombre = string.Join(" · ", new[] { v.Marca, v.Linea, v.Tipo, v.Empresa }.Where(n => !string.IsNullOrWhiteSpace(n)))
+                }).ToArray();
+            return new PilotoAdminFlota {
+                Nombre = flota, Transportistas = transportistas, Vehiculos = opciones,
+                PlacasFueraDeFlota = vinculadas.Except(opciones.Select(v => v.Codigo), Comparador).ToArray(),
+                Mensaje = flota == null
+                    ? (cuentaEmpresa ? "Selecciona el transportista tal como aparece en el catálogo de APK66." : "Selecciona un piloto con flota identificable en APK66.")
+                    : (opciones.Length == 0 ? "La flota " + flota + " no tiene placas activas disponibles." : "Placas activas de " + flota + ".")
+            };
+        }
+
+        public static void Validar(PilotoAdminGuardar modelo, PilotoAdminFlota flota)
+        {
+            if (flota.Nombre == null)
+                throw new PilotoException(409, flota.Mensaje);
+            if (modelo.Placas.Except(flota.Vehiculos.Select(v => v.Codigo), Comparador).Any())
+                throw new PilotoException(409, "Solo puedes vincular placas activas de la flota " + flota.Nombre + ".");
+            if (flota.PlacasFueraDeFlota.Except(modelo.RetirarPlacas, Comparador).Any())
+                throw new PilotoException(409, "Confirma el retiro de las placas previamente vinculadas que ya no corresponden a esta flota.");
+        }
+
+        private static string FlotaDelPiloto(string piloto, string[] transportistas)
+        {
+            piloto = Nombre(piloto);
+            if (piloto == null) return null;
+            var rentada = transportistas.OrderByDescending(n => n.Length).FirstOrDefault(n =>
+                Comparador.Equals(piloto, n) || piloto.StartsWith(n + "-", StringComparison.OrdinalIgnoreCase) ||
+                piloto.StartsWith(n + " -", StringComparison.OrdinalIgnoreCase));
+            if (rentada != null) return rentada;
+            return EsNombreDeTransporte(piloto) ? null : Propia;
+        }
+
+        private static bool Rentado(PilotoAdminVehiculo vehiculo)
+        {
+            return Comparador.Equals(Nombre(vehiculo.Linea), "RENTADO");
+        }
+
+        private static string Transportista(PilotoAdminVehiculo vehiculo)
+        {
+            if (!Rentado(vehiculo)) return null;
+            var marca = Nombre(vehiculo.Marca);
+            if (marca != null)
+            {
+                if (EsNombreDeTransporte(marca)) return marca;
+                var sufijo = marca.Substring(marca.LastIndexOf('-') + 1).Trim();
+                if (EsNombreDeTransporte(sufijo)) return sufijo;
+            }
+            var empresa = Nombre(vehiculo.Empresa);
+            return Comparador.Equals(empresa, Propia) ? null : empresa;
+        }
+
+        private static bool EsNombreDeTransporte(string nombre)
+        {
+            return nombre.StartsWith("TRANSPORTE ", StringComparison.OrdinalIgnoreCase) ||
+                nombre.StartsWith("TRANSPORTES ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string FlotaDelVehiculo(PilotoAdminVehiculo vehiculo)
+        {
+            if (Rentado(vehiculo)) return Transportista(vehiculo);
+            return Comparador.Equals(Nombre(vehiculo.Linea), Propia) || Comparador.Equals(Nombre(vehiculo.Empresa), Propia)
+                ? Propia : null;
+        }
+
+        private static string Nombre(string valor)
+        {
+            if (string.IsNullOrWhiteSpace(valor)) return null;
+            return string.Join(" ", valor.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+        }
     }
 
     public static class PilotoEmpresaReglas

@@ -119,11 +119,13 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     return Number(getComputedStyle(glow).opacity);
                 });
                 pulse.play();
-                return { levels, duration, repeats: iterations === Infinity };
+                const accent = glow.matches('.login-aurora-red, .login-aurora-gold');
+                return { levels, duration, accent, repeats: iterations === Infinity };
             })`);
-            for (const { levels: [dim, bright, dimAgain], duration, repeats } of pulses) {
-                assert.ok(repeats && duration >= 11000 && dim >= .25 && bright - dim >= .25 &&
-                    bright <= .65 && dimAgain === dim, 'El brillo de la aurora debe variar suavemente en bucle');
+            for (const { levels: [dim, bright, dimAgain], duration, accent, repeats } of pulses) {
+                assert.ok(repeats && duration >= 11000 && bright - dim >= .18 && dimAgain === dim);
+                assert.ok(accent ? bright <= .40 : bright >= .55 && bright <= .65,
+                    'El rojo y el dorado deben quedar como acentos de la aurora');
             }
 
             const movements = accelerate => `${glows}.map(glow => {
@@ -150,12 +152,10 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                 const flake = document.querySelector('.login-snowfall span');
                 const star = document.querySelector('.login-aurora-snow span');
                 const lights = document.querySelector('.login-card-lights');
-                const card = document.querySelector('.box-login');
                 return {
                     snowY: flake.getBoundingClientRect().top,
                     star: Number(getComputedStyle(star).opacity),
-                    lights: Number(getComputedStyle(lights, '::before').opacity),
-                    edge: parseFloat(getComputedStyle(card, '::after').backgroundPositionX)
+                    lights: Number(getComputedStyle(lights, '::before').opacity)
                 };
             })()`;
             const first = await evaluate(sampleFrame);
@@ -163,9 +163,8 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                 const frame = await evaluate(sampleFrame);
                 return frame.snowY - first.snowY > 1 &&
                     Math.abs(frame.star - first.star) > .03 &&
-                    Math.abs(frame.lights - first.lights) > .03 &&
-                    Math.abs(frame.edge - first.edge) > 1;
-            }, 'La nieve, las estrellas y los adornos de la tarjeta deben animarse sin intervención');
+                    Math.abs(frame.lights - first.lights) > .03;
+            }, 'La nieve, las estrellas y las luces deben animarse sin intervención');
 
             const effects = await evaluate(`(() => {
                 function sample(element, name, read, phases, pseudo) {
@@ -186,7 +185,7 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     });
                     animation.currentTime = currentTime;
                     animation.play();
-                    return { values, delay, loops: iterations === Infinity };
+                    return { values, delay, duration, loops: iterations === Infinity };
                 }
 
                 const flakes = Array.from(document.querySelectorAll('.login-snowfall span'));
@@ -199,11 +198,13 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     flakeCount: visibleFlakes.length,
                     fall: sample(visibleFlakes[0], 'login-flake-fall',
                         flake => flake.getBoundingClientRect().top, [1.1, 1.8, 2.1]),
-                    twinkle: sample(star, 'login-star-twinkle', readOpacity, [1, 1.5, 2]),
+                    twinkle: sample(star, 'login-star-twinkle', readOpacity, [1.1, 1.56, 1.9]),
                     warm: sample(lights, 'login-card-lights', readOpacity, [1, 1.5, 2], '::before'),
                     cool: sample(lights, 'login-card-lights', readOpacity, [1, 1.5, 2], '::after'),
-                    edge: sample(card, 'login-card-edge',
-                        (element, pseudo) => getComputedStyle(element, pseudo).backgroundPositionX, [1, 2, 3], '::after')
+                    edge: sample(card, 'login-card-edge', (element, pseudo) => {
+                        const style = getComputedStyle(element, pseudo);
+                        return { angle: parseFloat(style.getPropertyValue('--login-card-glint-angle')), opacity: Number(style.opacity) };
+                    }, [1.25, 1.69, 1.85, 1.99, 2.25], '::after')
                 };
             })()`);
 
@@ -214,9 +215,13 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                 const [dim, bright, dimAgain] = effect.values;
                 assert.ok(effect.loops && bright - dim > .5 && dimAgain === dim, 'Las estrellas y las luces deben encenderse y atenuarse en bucle');
             }
+            assert.ok(effects.twinkle.duration >= 10000);
             assert.notEqual(effects.warm.delay, effects.cool.delay);
-            const [edgeStart, edgeEnd, edgeRestart] = effects.edge.values;
-            assert.ok(effects.edge.loops && edgeStart !== edgeEnd && edgeStart === edgeRestart, 'El degradado del borde debe desplazarse en bucle');
+            const [off, leading, trailing, finished, resting] = effects.edge.values;
+            assert.ok(effects.edge.loops && effects.edge.duration >= 18000 &&
+                off.opacity === 0 && leading.opacity === 1 && trailing.opacity === 1 &&
+                trailing.angle - leading.angle > 90 && finished.opacity === 0 && resting.opacity === 0,
+                'El destello debe recorrer el borde y desaparecer entre pasadas');
         }
 
         await send('Page.enable');
@@ -249,6 +254,7 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
 
             const layout = await evaluate(`(() => {
                 const aurora = document.querySelector('.login-aurora');
+                const gold = aurora.querySelector('.login-aurora-gold');
                 const logo = document.querySelector('.logo-k66 img');
                 const hat = document.querySelector('.logo-k66-hat');
                 const card = document.querySelector('.box-login');
@@ -262,16 +268,18 @@ test('Login navideño en escritorio, móvil y con movimiento reducido', { timeou
                     cardClear: hat.getBoundingClientRect().top >= navbar.getBoundingClientRect().bottom &&
                         card.getBoundingClientRect().top > logo.getBoundingClientRect().bottom,
                     logoLoaded: logo.naturalWidth > 0,
+                    goldClear: innerWidth > 767 || gold.getBoundingClientRect().top > logo.getBoundingClientRect().bottom,
                     submitVisible: submit.getBoundingClientRect().bottom <= innerHeight,
                     fieldClickable: document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2) === user,
                     decorative: aurora.getAttribute('aria-hidden') === 'true' && getComputedStyle(aurora).pointerEvents === 'none',
                     lights: lights.getAttribute('aria-hidden') === 'true' && getComputedStyle(lights).pointerEvents === 'none',
-                    gradient: getComputedStyle(card, '::after').backgroundImage.includes('linear-gradient')
+                    glint: getComputedStyle(card, '::after').backgroundImage.includes('conic-gradient') &&
+                        getComputedStyle(card, '::after').maskComposite.includes('exclude')
                 };
             })()`);
             assert.deepEqual(layout, {
-                width, cardClear: true, logoLoaded: true, submitVisible: true, fieldClickable: true,
-                decorative: true, lights: true, gradient: true
+                width, cardClear: true, logoLoaded: true, goldClear: true, submitVisible: true, fieldClickable: true,
+                decorative: true, lights: true, glint: true
             });
             await verifyAurora(width);
             await verifyDecorations(mobile);

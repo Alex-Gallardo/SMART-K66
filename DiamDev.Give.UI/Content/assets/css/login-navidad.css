@@ -19,18 +19,18 @@ body.login.login-custom {
 
 .login-aurora-glow {
     position: absolute;
-    top: 0;
-    left: 0;
+    top: var(--glow-y);
+    left: var(--glow-x);
     width: var(--glow-size);
     aspect-ratio: 1;
-    transform: translate(var(--glow-x), var(--glow-y)) translate(-50%, -50%);
+    transform: translate(-50%, -50%);
     background: radial-gradient(circle closest-side,
         rgba(var(--glow-core), .92),
         rgba(var(--glow-color), .76) 27%,
         rgba(var(--glow-color), .4) 54%,
         rgba(var(--glow-color), .12) 77%,
         rgba(var(--glow-color), 0));
-    opacity: .46;
+    opacity: var(--glow-rest, .46);
     animation: login-aurora-pulse var(--pulse-time) ease-in-out var(--pulse-delay) infinite;
 }
 
@@ -57,32 +57,38 @@ body.login.login-custom {
 .login-aurora-red {
     --glow-x: 77vw;
     --glow-y: 63vh;
-    --glow-size: clamp(280px, 70vmin, 700px);
+    --glow-size: clamp(230px, 57vmin, 560px);
     --glow-core: 255, 143, 167;
     --glow-color: 224, 51, 85;
+    --glow-rest: .26;
+    --glow-min: .16;
+    --glow-max: .36;
     --pulse-time: 12.9s;
     --pulse-delay: -8.7s;
 }
 
 .login-aurora-gold {
-    --glow-x: 84vw;
-    --glow-y: 25vh;
-    --glow-size: clamp(230px, 55vmin, 550px);
+    --glow-x: 82vw;
+    --glow-y: 32vh;
+    --glow-size: clamp(190px, 45vmin, 450px);
     --glow-core: 255, 233, 158;
     --glow-color: 246, 185, 69;
+    --glow-rest: .24;
+    --glow-min: .14;
+    --glow-max: .34;
     --pulse-time: 15.7s;
     --pulse-delay: -4.2s;
 }
 
 @keyframes login-aurora-pulse {
-    0%, 100% { opacity: .30; }
-    50% { opacity: .61; }
+    0%, 100% { opacity: var(--glow-min, .30); }
+    50% { opacity: var(--glow-max, .61); }
 }
 
 .login-snowfall {
     position: absolute;
     inset: 0;
-    z-index: 1;
+    z-index: 2;
 }
 
 .login-snowfall span {
@@ -93,19 +99,19 @@ body.login.login-custom {
     height: var(--flake-size, 3px);
     border-radius: 50%;
     background: #e8f3ff;
-    opacity: var(--flake-opacity, .42);
+    opacity: var(--flake-opacity, .54);
     animation: login-flake-fall var(--flake-duration) linear var(--flake-delay) infinite;
 }
 
 .login-snowfall span:nth-child(3n + 2) {
     --flake-size: 5px;
-    --flake-opacity: .66;
+    --flake-opacity: .78;
     --flake-drift: 28px;
 }
 
 .login-snowfall span:nth-child(3n) {
     --flake-size: 2px;
-    --flake-opacity: .34;
+    --flake-opacity: .40;
     --flake-drift: -22px;
 }
 
@@ -114,7 +120,7 @@ body.login.login-custom {
         transform: translate(0, 0);
         opacity: 0;
     }
-    8%, 92% { opacity: var(--flake-opacity, .42); }
+    8%, 92% { opacity: var(--flake-opacity, .54); }
     100% {
         transform: translate(var(--flake-drift, 12px), calc(100vh + 14px));
         opacity: 0;
@@ -140,13 +146,13 @@ body.login.login-custom {
     background: currentColor;
     clip-path: polygon(50% 0, 60% 39%, 100% 50%, 60% 61%, 50% 100%, 40% 61%, 0 50%, 40% 39%);
     animation:
-        login-snow-drift 7s ease-in-out var(--delay) infinite alternate,
-        login-star-twinkle var(--twinkle-time, 5.2s) ease-in-out var(--delay) infinite;
+        login-snow-drift 10s ease-in-out var(--delay) infinite alternate,
+        login-star-twinkle var(--twinkle-time, 10.4s) ease-in-out var(--delay) infinite;
 }
 
 .login-aurora-snow span:nth-child(3n) {
     color: #ffe0a2;
-    --twinkle-time: 6.7s;
+    --twinkle-time: 12.7s;
 }
 
 .login-aurora-snow span:nth-child(4n) {
@@ -155,7 +161,7 @@ body.login.login-custom {
         linear-gradient(60deg, transparent 46%, currentColor 47% 53%, transparent 54%),
         linear-gradient(-60deg, transparent 46%, currentColor 47% 53%, transparent 54%);
     clip-path: none;
-    --twinkle-time: 7.3s;
+    --twinkle-time: 14.3s;
 }
 
 .login-aurora-snow span:nth-child(1) { --left: 9%; --top: 23%; --delay: -3s; }
@@ -170,12 +176,12 @@ body.login.login-custom {
 .login-aurora-snow span:nth-child(10) { --left: 83%; --top: 79%; --delay: -3s; }
 
 @keyframes login-snow-drift {
-    to { transform: translate(8px, -16px) rotate(18deg); }
+    to { transform: translate(4px, -8px) rotate(12deg); }
 }
 
 @keyframes login-star-twinkle {
-    0%, 100% { opacity: .13; }
-    50% { opacity: .78; }
+    0%, 30%, 82%, 100% { opacity: .16; }
+    56% { opacity: .70; }
 }
 
 body.login-custom .navbar-inverse {
@@ -243,7 +249,7 @@ body.login-custom .main-login {
 
 body.login-custom .box-login {
     position: relative;
-    box-shadow: 0 0 0 1px rgba(255, 226, 158, .72), 0 18px 52px rgba(2, 10, 24, .47);
+    box-shadow: 0 0 0 1px rgba(238, 207, 140, .58), 0 18px 52px rgba(2, 10, 24, .47);
 }
 
 .login-card-lights {
@@ -285,36 +291,44 @@ body.login-custom .box-login {
     50% { opacity: 1; }
 }
 
-.login-custom .box-login::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 3px;
-    pointer-events: none;
-    background: linear-gradient(105deg, #e8b857, #d65a70 24%, #478ccf 46%, #40a97a 68%, #e8b857);
-    background-size: 220% 100%;
-    animation: login-card-edge 12s ease-in-out infinite alternate;
+@property --login-card-glint-angle {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
 }
 
 @supports (mask-composite: exclude) {
     .login-custom .box-login::after {
+        content: "";
+        position: absolute;
         inset: 0;
-        height: auto;
         border-radius: inherit;
-        padding: 2px;
+        padding: 1px;
+        pointer-events: none;
+        background: conic-gradient(from var(--login-card-glint-angle, 0deg),
+            transparent 0deg 338deg, rgba(232, 183, 88, .45) 349deg,
+            #fff2bc 355deg, transparent 360deg);
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
+        opacity: 0;
+        animation: login-card-edge 18s linear -8.8s infinite;
     }
 }
 
 @keyframes login-card-edge {
-    from { background-position: 0% 50%; }
-    to { background-position: 100% 50%; }
+    0%, 60% { --login-card-glint-angle: 0deg; opacity: 0; }
+    65%, 88% { opacity: 1; }
+    92%, 100% { --login-card-glint-angle: 360deg; opacity: 0; }
 }
 
 @media (max-width: 767px) {
     body.login-custom .main-login {
         padding-bottom: 20px;
+    }
+
+    .login-aurora-gold {
+        --glow-y: 78vh;
+        --glow-size: clamp(150px, 44vmin, 270px);
     }
 
     .login-aurora-snow span:nth-child(even),

@@ -6,6 +6,10 @@
         : usuarioNombre.Trim().Substring(0, 1).ToUpperInvariant();
     var agenciaNombre = DiamDev.Give.UI.App_Start.CustomHelper.getAgenciaNombre();
     var esVistaClientesCrm = string.Equals(Convert.ToString(ViewContext.RouteData.Values["controller"]), "ClientesCrm", StringComparison.OrdinalIgnoreCase);
+    // Versión del splash navideño: la fecha de modificación más reciente de sus archivos evita copias viejas en caché.
+    var navidadSplashVersion = new[] { "navidad-splash-loader.js", "navidad-splash.css", "navidad-splash.js", "navidad-splash-escenas.js" }
+        .Select(archivo => System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/navidad-splash/" + archivo)).Ticks)
+        .Max();
 }
 <html lang="es" class="no-js">
 <head>
@@ -113,7 +117,9 @@
                 </button>
                 <!-- end: RESPONSIVE MENU TOGGLER -->
                 <!-- start: LOGO -->
-                <a class="navbar-brand app-brand" href="@Url.Action("Dashboard", "Inicio")">
+                @* Redirección al Dashboard deshabilitada temporalmente: el doble clic en el logo abre el splash navideño.
+                   Para restaurarla, agregar href="@Url.Action("Dashboard", "Inicio")" al enlace. *@
+                <a class="navbar-brand app-brand">
                     <img class="app-brand-logo" src="@Url.Content("~/Content/assets/images/logo.png")"
                          alt="Grupo K66" />
                     <span class="app-brand-copy">
@@ -442,6 +448,10 @@
         }
     );
 </script>
+
+<!-- Splash navideño: doble clic en el logo (solo escritorio). El resto se carga bajo demanda. -->
+<script src="@Url.Content("~/Content/navidad-splash/navidad-splash-loader.js")?v=@(navidadSplashVersion)"
+        data-content="@Url.Content("~/Content/")" data-version="@(navidadSplashVersion)" defer></script>
 
 @RenderSection("scripts", required: false)
 

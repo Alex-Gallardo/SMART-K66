@@ -595,6 +595,7 @@
     <Content Include="Content\fancybox\source\jquery.fancybox.js" />
     <Content Include="Content\fancybox\source\jquery.fancybox.pack.js" />
     <Content Include="Content\img\logos\logoBolik.svg" />
+    <Content Include="Content\img\logos\LogoEscocesa.svg" />
     <Content Include="Content\img\logos\LogoFaes.svg" />
     <Content Include="Content\img\logos\LogoGraco.svg" />
     <Content Include="Content\PagedList.css" />
@@ -613,6 +614,12 @@
     <Content Include="Content\otif-viz.css" />
     <Content Include="Content\produccion-v2-shared.css" />
     <Content Include="Content\ui-shell.css" />
+    <Content Include="Content\navidad-splash\navidad-splash-loader.js" />
+    <Content Include="Content\navidad-splash\navidad-splash.css" />
+    <Content Include="Content\navidad-splash\navidad-splash.js" />
+    <Content Include="Content\navidad-splash\navidad-splash-escenas.js" />
+    <Content Include="Content\assets\plugins\gsap\gsap.min.js" />
+    <Content Include="Content\assets\plugins\gsap\MotionPathPlugin.min.js" />
     <Content Include="Content\themes\base\accordion.css" />
     <Content Include="Content\themes\base\all.css" />
     <Content Include="Content\themes\base\autocomplete.css" />

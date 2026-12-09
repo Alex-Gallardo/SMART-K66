@@ -132,7 +132,9 @@ namespace DiamDev.Give.UI.Controllers
                         hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+moneda;
                         hoja.Cells[2,1].Value=(empresa??"Todas")+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
                         hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
-                        if (vista == "perfil-agente" || seleccion != null) hoja.Cells[4,1].Value=CeldaSegura("Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion));
+                        string contexto = vista == "perfil-agente" || seleccion != null ? "Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion) : "";
+                        if (!string.IsNullOrWhiteSpace(cliente)) contexto += (contexto.Length > 0 ? " · " : "") + "Cliente: " + cliente.Trim();
+                        if (contexto.Length > 0) hoja.Cells[4,1].Value=CeldaSegura(contexto);
                         var etiquetas = new Dictionary<string,string> { {"company","Empresa"},{"agent","Agente"},{"agentCode","Código agente SAP"},{"agentKey","Empresa y agente"},{"code","Código"},{"name","Nombre"},{"unit","Unidad"},{"current","Venta actual"},{"previous","Venta anterior"},{"qtyCurrent","Cantidad actual"},{"qtyPrevious","Cantidad anterior"},{"diff","Diferencia"},{"growth","Variación %"},{"participation","Participación empresa %"},{"rank","Ranking"},{"indicator","Indicador"},{"type","Tipo"} };
                         for(int c=0;c<columnas.Count;c++) { string key=columnas[c].ColumnName; hoja.Cells[5,c+1].Value=etiquetas.ContainsKey(key)?etiquetas[key]:key; }
                         for(int r=0;r<tabla.Rows.Count;r++) for(int c=0;c<columnas.Count;c++) {

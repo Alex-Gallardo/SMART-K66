@@ -78,11 +78,14 @@ $exe = Join-Path $testDir 'GerenciaComercialTests.exe'
 if ($LASTEXITCODE -ne 0) { throw 'No compiló la capa de datos.' }
 & $csc /nologo /target:library "/out:$ui" /r:System.Core.dll /r:System.Data.dll /r:System.Drawing.dll /r:System.Web.dll "/r:$dal" "/r:$mvc" "/r:$epplus" (Join-Path $project 'DiamDev.Give.UI\Controllers\GerenciaComercialController.cs') (Join-Path $project 'DiamDev.Give.UI\Controllers\GerenciaComercialAnalyticsController.cs') (Join-Path $project 'DiamDev.Give.UI\Controllers\GerenciaComercialAvancesPdf.cs') (Join-Path $project 'DiamDev.Give.UI\App_Start\PermisoAttribute.cs') $uiStub
 if ($LASTEXITCODE -ne 0) { throw 'No compiló el controlador.' }
-& $csc /nologo /target:exe "/out:$exe" /r:System.Core.dll /r:System.Data.dll /r:System.Web.dll "/r:$dal" "/r:$ui" "/r:$mvc" "/r:$epplus" (Join-Path $PSScriptRoot 'GerenciaComercialTests.cs')
+& $csc /nologo /target:exe "/out:$exe" /r:System.Core.dll /r:System.Data.dll /r:System.Web.dll /r:System.Web.Extensions.dll "/r:$dal" "/r:$ui" "/r:$mvc" "/r:$epplus" (Join-Path $PSScriptRoot 'GerenciaComercialTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'No compilaron las pruebas.' }
 Copy-Item -LiteralPath $mvc -Destination $testDir
 Copy-Item -LiteralPath $epplus -Destination $testDir
-& $exe
+$previousFixtures = $env:GC_ANALYTICS_SQL_FIXTURES
+$sqlFixtures = Join-Path $testDir 'analytics-sql.json'
+$env:GC_ANALYTICS_SQL_FIXTURES = $sqlFixtures
+try { & $exe } finally { $env:GC_ANALYTICS_SQL_FIXTURES = $previousFixtures }
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas fallaron.' }
 $razorExe = Join-Path $testDir 'RazorSyntaxCheck.exe'
 & $csc /nologo /target:exe "/out:$razorExe" /r:System.Core.dll /r:System.Web.dll "/r:$mvc" "/r:$razor" "/r:$webpages" "/r:$webpagesRazor" (Join-Path $PSScriptRoot 'RazorSyntaxCheck.cs')
@@ -94,6 +97,8 @@ Copy-Item -LiteralPath $webpagesRazor -Destination $testDir
 if ($LASTEXITCODE -ne 0) { throw 'Razor contiene errores.' }
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) { throw 'Se requiere Node.js para las pruebas de interfaz.' }
+& $node.Source (Join-Path $PSScriptRoot 'analytics-sql.test.js') $sqlFixtures
+if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de agregación SQL fallaron.' }
 & $node.Source (Join-Path $PSScriptRoot 'gerencia-comercial-ui.test.js')
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de interfaz fallaron.' }
 & $node.Source --check (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-analisis.js')

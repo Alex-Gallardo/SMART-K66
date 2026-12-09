@@ -31,7 +31,19 @@ GTQ usa LineTotal para documentos Q/QTZ/GTQ; USD usa TotalFrgn para documentos U
 
 La cobertura predeterminada es Completa. “Exclusiones Analytics” reproduce las exclusiones explícitas del origen: cliente CL0149 y vendedores OTROS/EMPLEADOS. Local/Exportación conserva el criterio del origen: prefijo CL del código del cliente. No equivale al frente comercial del usuario.
 
-Los agentes se identifican con Empresa|SlpCode; nombres iguales no se fusionan. Los conteos de clientes y productos distinguen empresa y solo cuentan líneas con importe actual no cero. Las cantidades se agrupan por unidad de venta, sin sumar medidas distintas. La participación usa el total de los agentes autorizados de la empresa y moneda antes de filtrar el detalle. Base anterior cero muestra N/D; base negativa usa el valor absoluto para calcular variación. Las participaciones con importes negativos se muestran como importes en lugar de un anillo engañoso.
+Los agentes se identifican con Empresa|SlpCode; nombres iguales no se fusionan. Los conteos de clientes y productos distinguen empresa y solo cuentan líneas con importe actual no cero. Productos y Producto–Agente separan las cantidades por unidad; Clientes las muestra solo cuando existe una unidad única. La participación usa el total de los agentes autorizados de la empresa y moneda antes de filtrar el detalle. Base anterior cero muestra N/D; base negativa usa el valor absoluto para calcular variación. Las participaciones con importes negativos se muestran como importes en lugar de un anillo engañoso.
+
+## Filtro de productos por cliente y consolidación de Clientes
+
+Se adaptan los cambios de Clientes y Productos del paquete local K66-Analytics-Agentes-03 (CAMBIOS_2026-12-09.md) a las consultas C# existentes.
+
+En Productos y Producto–Agente, Cliente / razón social busca parcialmente por código SAP o nombre del cliente, sin distinguir mayúsculas. Se parametriza y se aplica antes de agrupar productos, sobre facturas y notas de crédito de ambos períodos. Los caracteres %, _ y barra invertida se tratan como texto literal. Se combina con empresa, fechas, moneda, agente, producto, cobertura y familias PT cuando estén presentes. Los productos conservan su separación por unidad.
+
+La participación mantiene la base de empresa y moneda autorizada con los criterios previos de agente/familia, antes del nuevo filtro de cliente. El filtro no modifica el Dashboard general. La escritura espera 400 ms y reinicia la página; los resultados anteriores se retiran durante la consulta. Excel e impresión quedan bloqueados mientras exista una consulta pendiente o fallida. Las respuestas atrasadas se descartan y cambiar de vista cancela las consultas diferidas.
+
+Clientes muestra una fila por empresa y código SAP. Los importes anterior y actual consolidan las líneas autorizadas de todas las unidades y agentes. Si intervienen distintos códigos de agente, se muestra VARIOS AGENTES, incluso si sus nombres coinciden. Si existe una sola unidad en los períodos comparados se suman las cantidades; si hay varias se muestra UNIDADES MIXTAS y las cantidades son no aplicables (—). Un cero real se conserva como cero.
+
+Excel vuelve a consultar SAP con los mismos filtros, identifica el cliente en el encabezado y deja vacías las cantidades no aplicables. La impresión también identifica el filtro. Se conserva Usuario_Empresa y el permiso Control.GerenciaComercial.Ver.
 
 ## Familias PT de BOLIK
 
@@ -54,6 +66,8 @@ Todos los endpoints heredan Control.GerenciaComercial.Ver y Authorize del contro
 Las consultas de datos son SELECT, con schemas HanaSchema.* existentes y parámetros ODBC. SQL POS se mantiene disponible en Consultas operativas y no se suma a SAP. Se eliminaron los datasets ilustrativos del frontend; un fallo de fuente se informa y deshabilita exportación.
 
 ## Verificación
+El verificador analytics-sql.test.js ejecuta 16 consultas emitidas por el DAL compilado sobre datos sintéticos en SQLite. Adapta únicamente las funciones de fecha/formato y CAST de fecha de HANA; comprueba agrupaciones, créditos, alcance, monedas, unidades mixtas, porcentajes, caracteres especiales, familias y paginación. Usa node:sqlite integrado en Node (probado con v22.22.0), sin dependencias adicionales de producción. Esta prueba no sustituye la validación del SQL en SAP HANA real.
+
 Las pruebas de alcance cubren uno y varios agentes, códigos iguales entre empresas, deduplicación, nombres sin prefijo y ambiguos, ausencia de vínculos, consultas manipuladas a los endpoints y parámetros de SAP/POS. Las pruebas de interfaz verifican que las fuentes esperen a la validación, los selectores se limiten a las asignaciones y el perfil individual se seleccione automáticamente. Edge añade escenarios de un agente, sin asignaciones y error de validación, además de los seis casos visuales existentes.
 
 Ejecutar Tests/GerenciaComercial/run.ps1 para compilación, filtros, permisos, SQL generado, PDF previo, Razor y pruebas existentes. Incluye validación de códigos PT, pertenencia al catálogo, orden posicional ODBC, alcance de los cinco bloques del perfil y lectura del Excel generado. Ejecutar Tests/GerenciaComercial/analytics-browser-smoke.ps1 para las siete vistas, búsqueda, paginación, identidad de agentes, moneda, texto seguro, estilos y apertura de impresión en Edge con datos simulados. Verifica familias múltiples, selección mínima, respuesta atrasada, catálogo vacío/fallido, recuperación y conservación del contexto en el detalle. El script conserva el HTML de prueba en TEMP para revisión visual; esos datos no se despliegan.

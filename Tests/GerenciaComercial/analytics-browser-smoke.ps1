@@ -42,6 +42,18 @@ window.fetch=async function(address){
    }else data={ventas:[agents[0]],tendencia:trend,clientes:[product],productos:[product],conteos:counts};
    if(window.holdProfile){window.holdProfile=false;await new Promise(resolve=>window.releaseProfile=resolve);}
  }
+ else if(u.pathname.includes('Detalle')){
+   if(u.searchParams.get('vista')==='clientes')data={rows:[
+     {...product,code:'C1',agent:'VARIOS AGENTES',agentKey:null,unit:'UNIDADES MIXTAS',qtyCurrent:null,qtyPrevious:null,current:160,previous:80},
+     {...product,code:'C2',name:'Cliente con cero real',unit:'UN',qtyCurrent:0,qtyPrevious:0,current:0,previous:0}
+   ],total:51};
+   else{
+     const term=(u.searchParams.get('cliente')||'').trim().toUpperCase();
+     const c2=term==='C2',empty=term==='NO EXISTE';
+     data=term?{rows:empty?[]:[{...product,code:c2?'P2':'P1',current:c2?50:120,qtyCurrent:c2?5:12}],total:empty?0:31}:{rows:[product],total:51};
+   }
+   if(window.holdDetail){window.holdDetail=false;await new Promise(resolve=>window.releaseDetail=resolve);}
+ }
  else data={rows:[product],total:51};
  return {ok:true,redirected:false,json:async()=>data};
 };
@@ -94,6 +106,10 @@ $smoke = @'
  nav('clientes');await wait();document.querySelector('#detailFilters').open=true;geometry();check(document.querySelector('#filterProduct').closest('label').hidden,'Filtros no aplicables ocultos');document.querySelector('#detailFilters').open=false;
  check(document.querySelector('#detailTable').textContent.includes('Producto <seguro>'),'Texto seguro en tabla');
  check(!document.querySelector('#detailTable seguro'),'No se inyecta HTML de SAP');
+ const mixed=document.querySelector('#detailTable tbody tr');
+ check(mixed.cells[1].textContent==='UNIDADES MIXTAS'&&mixed.cells[4].textContent==='VARIOS AGENTES','Cliente consolidado conserva sus etiquetas');
+ check(mixed.cells[5].textContent==='—'&&mixed.cells[7].textContent==='—','Cantidades nulas se muestran sin sumar unidades');
+ check(document.querySelectorAll('#detailTable tbody tr')[1].cells[7].textContent==='0','Cero real se conserva como cero');
  document.querySelector('#nextPage').click();await wait();
  check(window.calls.at(-1).searchParams.get('pagina')==='2','Paginación servidor');
  const search=document.querySelector('#searchInput');search.value='CLIENTE';search.dispatchEvent(new Event('input'));await wait();
@@ -133,6 +149,9 @@ $smoke = @'
  family('106').click();await wait();geometry();
  document.querySelector('#profileDetails').click();await wait();
  check(window.calls.at(-1).searchParams.get('familias')==='105','Explorar conserva familias');
+ const familyClient=document.querySelector('#filterClient');check(!familyClient.disabled,'Cliente disponible en producto–agente');
+ familyClient.value='C1';familyClient.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
+ check(window.calls.at(-1).searchParams.get('cliente')==='C1'&&window.calls.at(-1).searchParams.get('familias')==='105','Cliente y familias PT se combinan');
  document.querySelector('#nextPage').click();await wait();check(window.calls.at(-1).searchParams.get('familias')==='105','Página conserva familias');
  document.querySelector('#clearFilters').click();await wait();check(window.calls.at(-1).searchParams.get('familias')==='105','Limpiar búsquedas conserva contexto PT');
  nav('producto-agente');await wait();check(!window.calls.at(-1).searchParams.has('familias'),'Navegación ordinaria restaura consulta completa');
@@ -156,6 +175,36 @@ $smoke = @'
  window.failNext=true;currency.value='GTQ';currency.dispatchEvent(new Event('change'));await wait();check(document.querySelector('#exportBtn').disabled,'Exportación deshabilitada si falla la consulta');check(document.querySelector('#periodLabel').textContent==='Datos no disponibles','Error persistente visible');
  currency.value='USD';currency.dispatchEvent(new Event('change'));await wait();
  check(document.querySelector('#message').hidden,'Aviso anterior se limpia al recuperar datos');
+ nav('dashboard');await wait();const dashboardBefore=document.querySelector('#kpis').textContent;
+ nav('productos');await wait();
+ const clientFilter=document.querySelector('#filterClient');
+ check(!clientFilter.disabled&&!clientFilter.closest('label').hidden,'Productos habilita código o razón social');
+ const detailCount=()=>window.calls.filter(u=>u.pathname.includes('Detalle')).length;
+ const beforeClient=detailCount();
+ clientFilter.value='C1';clientFilter.dispatchEvent(new Event('input'));
+ check(document.querySelector('#exportBtn').disabled&&document.querySelector('#printBtn').disabled,'Acciones bloqueadas durante debounce');
+ await new Promise(r=>setTimeout(r,100));clientFilter.value='Cliente Alfa';clientFilter.dispatchEvent(new Event('input'));
+ await new Promise(r=>setTimeout(r,550));
+ check(detailCount()===beforeClient+1,'Una consulta después de la pausa de escritura');
+ check(window.calls.at(-1).searchParams.get('cliente')==='Cliente Alfa','Razón social enviada a SAP');
+ check(document.querySelector('#detailTable').textContent.includes('120.00'),'Resultado de cliente visible');
+ document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('Cliente: Cliente Alfa'),'Impresión identifica filtro de cliente');
+ window.holdDetail=true;clientFilter.value='C1';clientFilter.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
+ check(document.querySelector('#exportBtn').disabled,'Consulta pendiente bloquea Excel');
+ clientFilter.value='C2';clientFilter.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
+ window.releaseDetail();await wait();
+ check(window.calls.at(-1).searchParams.get('cliente')==='C2'&&document.querySelector('#detailTable').textContent.includes('50.00'),'Respuesta atrasada no reemplaza el cliente más reciente');
+ document.querySelector('#nextPage').click();await wait();
+ check(window.calls.at(-1).searchParams.get('cliente')==='C2'&&window.calls.at(-1).searchParams.get('pagina')==='2','Paginación conserva filtro de cliente');
+ window.failNext=true;clientFilter.value='ERROR';clientFilter.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
+ check(document.querySelector('#rowCount').textContent==='Consulta no disponible'&&document.querySelector('#exportBtn').disabled&&document.querySelector('#printBtn').disabled,'Error no recupera productos sin filtrar');
+ clientFilter.value='NO EXISTE';clientFilter.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
+ check(document.querySelector('#detailTable').textContent.includes('No hay resultados'),'Cliente sin productos muestra estado vacío');
+ document.querySelector('#clearFilters').click();await wait();
+ check(window.calls.at(-1).searchParams.get('cliente')==='','Limpiar filtros restaura conjunto');
+ const beforeNavigation=detailCount();clientFilter.value='PENDIENTE';clientFilter.dispatchEvent(new Event('input'));nav('dashboard');await new Promise(r=>setTimeout(r,550));
+ check(detailCount()===beforeNavigation,'Cambiar vista cancela consulta diferida');
+ check(document.querySelector('#kpis').textContent===dashboardBefore,'Dashboard conserva los totales independientes del cliente');
  for(const v of ['general','agentes','productos','producto-agente','dashboard']){nav(v);await wait();}
  geometry();document.querySelector('#printBtn').click();check(window.printCalled,'Impresión habilitada');
  document.body.setAttribute('data-smoke','PASS');

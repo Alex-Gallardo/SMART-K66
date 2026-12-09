@@ -163,17 +163,78 @@
     <link rel="shortcut icon" href="~/favicon.ico" />
 </head>
 <body class="login example2 login-custom" >
-    <div class="login-aurora" aria-hidden="true">
-        <span class="login-aurora-glow login-aurora-green"></span>
-        <span class="login-aurora-glow login-aurora-blue"></span>
-        <span class="login-aurora-glow login-aurora-red"></span>
-        <span class="login-aurora-glow login-aurora-gold"></span>
-        <div class="login-snowfall"></div>
-        <div class="login-aurora-snow">
-            <span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span></span>
+    <!-- start: ESCENA NAVIDEÑA (decorativa) -->
+    <div class="xmas-scene" aria-hidden="true">
+        <div class="xmas-sky">
+            <span class="xmas-aurora xmas-aurora-green"></span>
+            <span class="xmas-aurora xmas-aurora-teal"></span>
+            <span class="xmas-aurora xmas-aurora-rose"></span>
+            <div class="xmas-stars">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <span class="xmas-moon"></span>
+            <span class="xmas-shooting-star"></span>
         </div>
+        <svg class="xmas-landscape" viewBox="0 0 1440 320" preserveAspectRatio="xMidYMax slice">
+            <defs>
+                <linearGradient id="xmasHillBack" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#2b4a72" />
+                    <stop offset="1" stop-color="#16294a" />
+                </linearGradient>
+                <linearGradient id="xmasHillMid" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#c9dcf2" />
+                    <stop offset="1" stop-color="#7f9cc4" />
+                </linearGradient>
+                <linearGradient id="xmasHillFront" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#f4f8ff" />
+                    <stop offset="1" stop-color="#b9cde8" />
+                </linearGradient>
+                <g id="xmasPine">
+                    <path d="M0 -62 L16 -34 H8 L22 -12 H11 L26 10 H-26 L-11 -12 H-22 L-8 -34 H-16 Z" />
+                    <rect x="-3" y="10" width="6" height="8" />
+                </g>
+            </defs>
+            <path class="xmas-hill-back" d="M0 150 C160 96 300 126 430 108 C580 86 700 140 860 112 C1010 86 1150 70 1290 104 C1360 120 1410 112 1440 104 V320 H0 Z" fill="url(#xmasHillBack)" />
+            <g class="xmas-pines-back">
+                <use href="#xmasPine" transform="translate(140 132) scale(.7)" />
+                <use href="#xmasPine" transform="translate(176 128) scale(.9)" />
+                <use href="#xmasPine" transform="translate(212 134) scale(.6)" />
+                <use href="#xmasPine" transform="translate(1180 98) scale(.8)" />
+                <use href="#xmasPine" transform="translate(1214 96) scale(1)" />
+                <use href="#xmasPine" transform="translate(1250 102) scale(.7)" />
+            </g>
+            <path class="xmas-hill-mid" d="M0 214 C180 168 330 196 480 184 C640 170 760 210 930 196 C1090 182 1240 150 1440 176 V320 H0 Z" fill="url(#xmasHillMid)" />
+            <g class="xmas-pines-mid">
+                <use href="#xmasPine" transform="translate(70 196) scale(1.1)" />
+                <use href="#xmasPine" transform="translate(112 200) scale(.8)" />
+                <use href="#xmasPine" transform="translate(1330 170) scale(1.2)" />
+                <use href="#xmasPine" transform="translate(1378 176) scale(.9)" />
+            </g>
+            <g class="xmas-village">
+                <g transform="translate(300 188)">
+                    <path class="xmas-house" d="M0 0 L22 -18 L44 0 V26 H0 Z" />
+                    <path class="xmas-roof" d="M-4 2 L22 -21 L48 2 L44 4 L22 -15 L0 4 Z" />
+                    <rect class="xmas-window" x="8" y="6" width="9" height="9" />
+                    <rect class="xmas-window" x="27" y="6" width="9" height="9" />
+                </g>
+                <g transform="translate(1036 192) scale(.85)">
+                    <path class="xmas-house" d="M0 0 L22 -18 L44 0 V26 H0 Z" />
+                    <path class="xmas-roof" d="M-4 2 L22 -21 L48 2 L44 4 L22 -15 L0 4 Z" />
+                    <rect class="xmas-window" x="17" y="7" width="10" height="10" />
+                </g>
+                <g transform="translate(1100 186) scale(.7)">
+                    <path class="xmas-house" d="M0 0 L22 -18 L44 0 V26 H0 Z" />
+                    <path class="xmas-roof" d="M-4 2 L22 -21 L48 2 L44 4 L22 -15 L0 4 Z" />
+                    <rect class="xmas-window" x="8" y="6" width="9" height="9" />
+                    <rect class="xmas-window" x="27" y="6" width="9" height="9" />
+                </g>
+            </g>
+            <path class="xmas-hill-front" d="M0 270 C200 236 380 258 560 250 C760 242 900 272 1100 258 C1260 248 1360 236 1440 244 V320 H0 Z" fill="url(#xmasHillFront)" />
+        </svg>
+        <canvas class="xmas-snow" id="xmasSnow"></canvas>
     </div>
+    <!-- end: ESCENA NAVIDEÑA -->
     <div class="navbar navbar-inverse navbar-fixed-top">
         <!-- start: TOP NAVIGATION CONTAINER -->
         <div class="container">
@@ -214,15 +275,33 @@
     <div class="main-login col-sm-4 col-sm-offset-4  login-container" >    
           <div class="logo logo-k66">
             <span class="logo-k66-emblem">
+                <span class="xmas-ornament xmas-ornament-left" aria-hidden="true"></span>
                 <img src="~/Content/assets/images/logo.png" alt="Grupo K66" />
                 <span class="logo-k66-hat" aria-hidden="true"><span></span></span>
+                <span class="xmas-ornament xmas-ornament-right" aria-hidden="true"></span>
             </span>
         </div>
         <!-- start: LOGIN BOX -->
-        <div class="box-login">
-            <div class="login-card-lights" aria-hidden="true"></div>
-            <center><h3>Login</h3></center>
-            <p style="text-align: center;">
+        <div class="box-login xmas-card">
+            <svg class="xmas-snowcap" aria-hidden="true" viewBox="0 0 400 28" preserveAspectRatio="none">
+                <path d="M0 28 V13 C18 4 36 15 58 9 C84 1 104 13 130 7 C160 0 182 15 212 9 C240 3 262 13 290 7 C320 1 346 15 372 8 C386 5 396 9 400 11 V28 C392 24 386 27 380 24 C374 30 366 26 360 26 L0 26 Z" />
+            </svg>
+            <svg class="xmas-garland" aria-hidden="true" viewBox="0 0 400 40">
+                <path class="xmas-garland-wire" d="M0 6 Q100 30 200 6 Q300 30 400 6" />
+                <g class="xmas-bulb xmas-bulb-red" transform="translate(25 11.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-gold" transform="translate(62 16.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-green" transform="translate(100 18)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-blue" transform="translate(138 16.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-red" transform="translate(175 11.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-gold" transform="translate(225 11.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-green" transform="translate(262 16.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-blue" transform="translate(300 18)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-red" transform="translate(338 16.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+                <g class="xmas-bulb xmas-bulb-gold" transform="translate(375 11.3)"><rect x="-2.5" y="-1" width="5" height="4" rx="1" /><ellipse cx="0" cy="9" rx="4.5" ry="6.5" /></g>
+            </svg>
+            <p class="xmas-kicker"><span aria-hidden="true">&#10052;</span> ¡Felices Fiestas! <span aria-hidden="true">&#10052;</span></p>
+            <h1 class="xmas-title">Iniciar sesión</h1>
+            <p class="xmas-subtitle">
                 Ingrese su usuario y contraseña para ingresar.
             </p>
             @using (Html.BeginForm("Login", "Seguridad", new { ReturnUrl = ViewBag.ReturnUrl }, FormMethod.Post, new { @class = "form-login", id = "formaprincipal" }))
@@ -233,22 +312,31 @@
                 <div class="errorHandler alert alert-danger no-display">
                     <i class="icon-remove-sign"></i> Posee algunos errores, por favor verifique.
                 </div>
-                <fieldset style="padding-top: 1em;">
-                    <div class="form-group">
+                <fieldset class="xmas-fields">
+                    <div class="form-group xmas-field">
                         <span class="input-icon">
-                            <input type="text" class="form-control" autofocus placeholder="Usuario" id="Usuario" name="Usuario" required autocomplete="off" />
-                            <i class="icon-user icon-c" ></i>
+                            <input type="text" class="form-control" autofocus placeholder=" " id="Usuario" name="Usuario" required autocomplete="off" />
+                            <label for="Usuario" class="xmas-label">Usuario</label>
+                            <i class="icon-user icon-c" aria-hidden="true"></i>
                         </span>
                     </div>
-                    <div class="form-group form-actions">
+                    <div class="form-group form-actions xmas-field">
                         <span class="input-icon">
-                            <input type="password" class="form-control password" placeholder="Contraseña" id="Password" name="Password" required />
-                            <i class="icon-lock icon-c"></i>
+                            <input type="password" class="form-control password" placeholder=" " id="Password" name="Password" required />
+                            <label for="Password" class="xmas-label">Contraseña</label>
+                            <i class="icon-lock icon-c" aria-hidden="true"></i>
+                            <button type="button" class="xmas-eye" aria-controls="Password" aria-pressed="false" aria-label="Mostrar contraseña" title="Mostrar contraseña">
+                                <i class="icon-eye-open" aria-hidden="true"></i>
+                            </button>
                         </span>
+                        <p class="xmas-caps" role="status" hidden>
+                            <i class="icon-warning-sign" aria-hidden="true"></i> Bloq Mayús está activado
+                        </p>
                     </div>
                     <div class="form-actions">
-                        <button type="submit" class="btn btn-bricky pull-right submitbtn">
-                            Ingresar <i class="icon-circle-arrow-right"></i>
+                        <button type="submit" class="btn btn-bricky pull-right submitbtn xmas-submit">
+                            <span class="xmas-submit-spinner" aria-hidden="true"></span>
+                            <span class="xmas-submit-label">Ingresar</span> <i class="icon-circle-arrow-right" aria-hidden="true"></i>
                         </button>
                     </div>
                 </fieldset>
@@ -257,7 +345,7 @@
         <!-- end: LOGIN BOX -->
         <!-- start: COPYRIGHT -->
         <div class="copyright">
-            @DateTime.Now.Year © - GRUPO K66
+            @DateTime.Now.Year © - GRUPO K66 <span class="xmas-wish">Felices fiestas y próspero año nuevo</span>
         </div>
         <!-- end: COPYRIGHT -->
     </div>
@@ -319,6 +407,7 @@
     <div id="loading">
         <div id="loadingcontent">
             <p id="loadingspinner">
+                <span class="xmas-loading-ornament" aria-hidden="true"></span>
                 Autenticando...
             </p>
         </div>

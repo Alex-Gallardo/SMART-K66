@@ -241,8 +241,13 @@ if($empresaGrande -notmatch 'name="DesdeBorradores" value="true"' -or $empresaGr
 $configEmpresa=Get-Content -LiteralPath (Join-Path $out 'configurar-empresa.html') -Raw
 if($configEmpresa -notmatch 'TRANSPORTE DEMO' -or $configEmpresa -notmatch 'id="individual-pilot-identity" hidden' -or
    $configEmpresa -notmatch 'id="individual-pilot-centers" hidden' -or $configEmpresa -notmatch 'id="EmpleadoRowId" name="EmpleadoRowId" disabled' -or
-   $configEmpresa -notmatch 'name="Placas" value="C-001"') {
-    throw 'La configuración empresarial debe omitir empleado y centros y conservar sus placas.'
+   $configEmpresa -notmatch 'name="Placas" value="C-101" checked' -or $configEmpresa -notmatch 'name="Placas" value="C-102"' -or
+   $configEmpresa -match 'name="Placas" value="C-(001|002|201)"' -or $configEmpresa -notmatch 'name="RetirarPlacas" value="C-001"') {
+    throw 'La configuración empresarial debe listar solo su flota, conservar las selecciones válidas y solicitar el retiro de placas ajenas.'
+}
+$configPropio=Get-Content -LiteralPath (Join-Path $out 'configurar.html') -Raw
+if($configPropio -notmatch 'name="Placas" value="C-001" checked' -or $configPropio -notmatch 'name="Placas" value="C-002"' -or $configPropio -match 'name="Placas" value="C-(101|102|201)"') {
+    throw 'La configuración individual propia debe listar solo la flota K66.'
 }
 $detalle=Get-Content -LiteralPath (Join-Path $out 'detalle-cierre.html') -Raw
 if(([regex]::Matches($detalle,'class="customer-group(?:\s|\")')).Count -ne 2 -or

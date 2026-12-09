@@ -209,8 +209,7 @@ internal static class RazorPreview
         modelo.Empleados.Add(new PilotoAdminEmpleado {RowId=102,Nombre="EMPLEADO DISPONIBLE",Activo=true});
         modelo.Centros.Add(new PilotoAdminOpcion {Codigo="CENTRO-1",Nombre="CENTRO-1",Activo=true,Seleccionado=true});
         modelo.Centros.Add(new PilotoAdminOpcion {Codigo="CENTRO-2",Nombre="CENTRO-2",Activo=true});
-        modelo.Vehiculos.Add(new PilotoAdminOpcion {Codigo="C-001",Nombre="Marca · Línea · Camión · K66",Activo=true,Seleccionado=true});
-        modelo.Vehiculos.Add(new PilotoAdminOpcion {Codigo="C-002",Nombre="Marca · Panel · K66",Activo=true});
+        modelo.Flota=PilotoAdminFlotaReglas.Resolver(CatalogoFlotas(),"EMPLEADO DEMO",false,null,new[]{"C-001"},new[]{"C-001"});
         modelo.Rutas.Add(new PilotoRuta {Id="DEMO-2026-001",Fecha=new DateTime(2026,9,22),Estado="E",Centro="CENTRO-1",Placa="C-001"});
         return modelo;
     }
@@ -219,8 +218,20 @@ internal static class RazorPreview
         var modelo=AdminEdicion();
         modelo.Usuario.CuentaEmpresa=true;modelo.Usuario.NombreEmpresa="TRANSPORTE DEMO";modelo.Usuario.EmpleadoRowId=null;modelo.Usuario.Piloto=null;modelo.Usuario.Centros=0;
         modelo.Formulario.CuentaEmpresa=true;modelo.Formulario.NombreEmpresa="TRANSPORTE DEMO";modelo.Formulario.EmpleadoRowId=null;modelo.Formulario.Centros=new string[0];
+        modelo.Formulario.Placas=new[]{"C-101","C-001"};
+        modelo.Flota=PilotoAdminFlotaReglas.Resolver(CatalogoFlotas(),null,true,modelo.Formulario.NombreEmpresa,modelo.Formulario.Placas,modelo.Formulario.Placas);
         modelo.Centros.Clear();
         return modelo;
+    }
+    private static PilotoAdminVehiculo[] CatalogoFlotas()
+    {
+        return new[] {
+            new PilotoAdminVehiculo { Placa="C-001", Marca="KIA", Linea="K66", Tipo="CAMION" },
+            new PilotoAdminVehiculo { Placa="C-002", Marca="TOYOTA", Linea="K66", Tipo="PANEL" },
+            new PilotoAdminVehiculo { Placa="C-101", Marca="TRANSPORTE DEMO", Linea="RENTADO" },
+            new PilotoAdminVehiculo { Placa="C-102", Marca="TRANSPORTE DEMO", Linea="RENTADO" },
+            new PilotoAdminVehiculo { Placa="C-201", Marca="TRANSPORTE OTRO", Linea="RENTADO" }
+        };
     }
     public static PilotoAdminRutaEdicion AdminRuta()
     {

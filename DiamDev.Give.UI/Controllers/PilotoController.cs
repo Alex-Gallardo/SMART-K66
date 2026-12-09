@@ -56,6 +56,7 @@ namespace DiamDev.Give.UI.Controllers
             return new[]{"Panel","PanelDetalle","PanelImagen","PanelFotoSalida","PanelFotoEntrada","PanelExportar"}.Contains(accion,StringComparer.OrdinalIgnoreCase) ||
                    string.Equals(accion, "Administracion", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(accion, "Configurar", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(accion, "VehiculosConfigurar", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(accion, "EditarRuta", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(accion, "AsignarConductor", StringComparison.OrdinalIgnoreCase);
         }
@@ -162,6 +163,17 @@ namespace DiamDev.Give.UI.Controllers
             catch (Exception e) { return ErrorPiloto(e); }
         }
 
+        [HttpGet]
+        public ActionResult VehiculosConfigurar(long id, bool cuentaEmpresa, string nombreEmpresa, int? empleadoRowId)
+        {
+            try
+            {
+                var flota = new PilotoAdministracionBL().ObtenerFlota(User.Identity.Name, id, cuentaEmpresa, nombreEmpresa, empleadoRowId);
+                return Json(new { flota.Nombre, flota.Vehiculos, flota.PlacasFueraDeFlota, flota.Mensaje }, JsonRequestBehavior.AllowGet);
+            }
+            catch (Exception e) { return ErrorPiloto(e); }
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         public ActionResult Configurar(PilotoAdminGuardar modelo)
@@ -171,7 +183,7 @@ namespace DiamDev.Give.UI.Controllers
                 if (!ModelState.IsValid) throw new PilotoException(400, "Revisa los datos de la configuración.");
                 new PilotoAdministracionBL().Guardar(User.Identity.Name, modelo);
                 TempData["Piloto.AdminMensaje"] = modelo.Activo
-                    ? "Configuración guardada. El piloto ya puede consultar las rutas que coincidan con su empleado, centros y vehículos."
+                    ? "Configuración guardada."
                     : "Vínculo desactivado. El usuario ya no puede consultar ni completar rutas.";
                 return RedirectToAction("Configurar", new { id = modelo.UsuarioId });
             }
@@ -182,10 +194,7 @@ namespace DiamDev.Give.UI.Controllers
                 {
                     try
                     {
-                        var vista = new PilotoAdministracionBL().Obtener(User.Identity.Name, modelo.UsuarioId);
-                        PilotoAdminReglas.Normalizar(modelo);
-                        vista.Formulario = modelo;
-                        AplicarSeleccion(vista);
+                        var vista = new PilotoAdministracionBL().Obtener(User.Identity.Name, modelo.UsuarioId, modelo);
                         ModelState.Clear(); ModelState.AddModelError("", esperado.Message);
                         Response.StatusCode = esperado.StatusCode; Response.TrySkipIisCustomErrors = true;
                         return View(vista);
@@ -194,15 +203,6 @@ namespace DiamDev.Give.UI.Controllers
                 }
                 return ErrorPiloto(e);
             }
-        }
-
-        private static void AplicarSeleccion(PilotoAdminEdicion vista)
-        {
-            var centros = vista.Formulario.Centros ?? new string[0];
-            var placas = vista.Formulario.Placas ?? new string[0];
-            foreach (var e in vista.Empleados) e.Seleccionado = vista.Formulario.EmpleadoRowId == e.RowId;
-            foreach (var c in vista.Centros) c.Seleccionado = centros.Contains(c.Codigo, StringComparer.OrdinalIgnoreCase);
-            foreach (var v in vista.Vehiculos) v.Seleccionado = placas.Contains(v.Codigo, StringComparer.OrdinalIgnoreCase);
         }
 
         [HttpGet]

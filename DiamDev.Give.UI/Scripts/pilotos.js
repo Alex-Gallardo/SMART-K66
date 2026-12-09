@@ -55,14 +55,13 @@
         });
     }
     var vehicleFilter = document.getElementById("vehicle-filter");
-    if (vehicleFilter) {
-        vehicleFilter.addEventListener("input", function () {
-            var query = vehicleFilter.value.toLocaleLowerCase().trim();
-            Array.prototype.forEach.call(document.querySelectorAll("#vehicle-options [data-option]"), function (option) {
-                option.hidden = query.length > 0 && option.getAttribute("data-option").indexOf(query) < 0;
-            });
+    function filterVehicles() {
+        var query = vehicleFilter.value.toLocaleLowerCase().trim();
+        Array.prototype.forEach.call(document.querySelectorAll("#vehicle-options [data-option]"), function (option) {
+            option.hidden = query.length > 0 && option.getAttribute("data-option").indexOf(query) < 0;
         });
     }
+    if (vehicleFilter) vehicleFilter.addEventListener("input", filterVehicles);
     var adminForm = document.getElementById("pilot-admin-form");
     if (adminForm) {
         var companyAccount=adminForm.querySelector("input[name=CuentaEmpresa][type=checkbox]");
@@ -70,6 +69,101 @@
         var employeeSection=adminForm.querySelector("#individual-pilot-identity");
         var centersSection=adminForm.querySelector("#individual-pilot-centers");
         var companyName=adminForm.querySelector("#NombreEmpresa");
+        var activeLink = adminForm.querySelector("input[name=Activo][type=checkbox]");
+        var vehicles = document.getElementById("vehicle-options");
+        var vehicleStatus = document.getElementById("vehicle-status");
+        var retryVehicles = document.getElementById("vehicle-retry");
+        var removals = document.getElementById("vehicle-removals");
+        var removalOptions = document.getElementById("vehicle-removal-options");
+        var adminSubmit=adminForm.querySelector("button[type=submit]");
+        var fleetReady = !!vehicles.dataset.fleet;
+        var fleetSelection = Object.create(null);
+        var fleetRequest = 0;
+        var fleetTimer;
+
+        function updateVehicleControls() {
+            adminSubmit.disabled = activeLink.checked && !fleetReady;
+            vehicleFilter.disabled = !fleetReady;
+        }
+
+        function vehicleOption(name, code, title, detail, selected) {
+            var option = document.createElement("label");
+            var input = document.createElement("input");
+            var text = document.createElement("span");
+            var heading = document.createElement("strong");
+            option.className = "check-card";
+            input.type = "checkbox";
+            input.name = name;
+            input.value = code;
+            input.checked = selected;
+            heading.textContent = title;
+            text.appendChild(heading);
+            if (detail) {
+                var description = document.createElement("small");
+                description.textContent = detail;
+                text.appendChild(description);
+            }
+            option.appendChild(input);
+            option.appendChild(text);
+            return option;
+        }
+
+        function loadVehicles(request) {
+            var url = new URL(vehicles.dataset.fleetUrl, window.location.href);
+            url.searchParams.set("cuentaEmpresa", companyAccount.checked);
+            if (companyAccount.checked) url.searchParams.set("nombreEmpresa", companyName.value.trim());
+            else if (employee.value) url.searchParams.set("empleadoRowId", employee.value);
+            fetch(url, { credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } })
+                .then(function (response) {
+                    if (!response.ok) throw new Error("No se pudo consultar la flota.");
+                    return response.json();
+                }).then(function (fleet) {
+                    if (request !== fleetRequest) return;
+                    vehicles.dataset.fleet = fleet.Nombre || "";
+                    var selected = fleetSelection[fleet.Nombre];
+                    fleet.Vehiculos.forEach(function (vehicle) {
+                        var checked = selected && Object.prototype.hasOwnProperty.call(selected, vehicle.Codigo)
+                            ? selected[vehicle.Codigo] : vehicle.Seleccionado;
+                        var option = vehicleOption("Placas", vehicle.Codigo, vehicle.Codigo, vehicle.Nombre, checked);
+                        option.dataset.option = (vehicle.Codigo + " " + vehicle.Nombre).toLocaleLowerCase();
+                        vehicles.appendChild(option);
+                    });
+                    fleet.PlacasFueraDeFlota.forEach(function (plate) {
+                        removalOptions.appendChild(vehicleOption("RetirarPlacas", plate, "Retirar " + plate, null, false));
+                    });
+                    removals.hidden = fleet.PlacasFueraDeFlota.length === 0;
+                    filterVehicles();
+                    vehicleStatus.textContent = fleet.Mensaje;
+                    fleetReady = !!fleet.Nombre;
+                    updateVehicleControls();
+                }).catch(function () {
+                    if (request !== fleetRequest) return;
+                    vehicleStatus.textContent = "No se pudo consultar la flota. Vuelve a intentarlo.";
+                    retryVehicles.hidden = false;
+                });
+        }
+
+        function refreshVehicles(delay) {
+            var request = ++fleetRequest;
+            clearTimeout(fleetTimer);
+            var previousFleet = vehicles.dataset.fleet;
+            if (previousFleet) {
+                var selection = fleetSelection[previousFleet] = Object.create(null);
+                Array.prototype.forEach.call(vehicles.querySelectorAll("input[name=Placas]"), function (input) {
+                    selection[input.value] = input.checked;
+                });
+            }
+            vehicles.dataset.fleet = "";
+            vehicles.textContent = "";
+            removalOptions.textContent = "";
+            removals.hidden = true;
+            retryVehicles.hidden = true;
+            fleetReady = false;
+            updateVehicleControls();
+            vehicleStatus.textContent = "Consultando placas de la flota…";
+            fleetTimer = setTimeout(function () { loadVehicles(request); }, delay);
+        }
+
         function updateAccountFields() {
             var company=companyAccount.checked;
             employeeSection.hidden=company;
@@ -77,17 +171,23 @@
             employee.disabled=company;
             employee.required=!company;
             companyName.required=company;
+            companyName.disabled=!company;
             Array.prototype.forEach.call(centersSection.querySelectorAll("input[name=Centros]"),function(input){input.disabled=company;});
         }
-        companyAccount.addEventListener("change",updateAccountFields);
+        companyAccount.addEventListener("change", function () { updateAccountFields(); refreshVehicles(0); });
+        employee.addEventListener("change", function () { refreshVehicles(0); });
+        companyName.addEventListener("input", function () { refreshVehicles(250); });
+        retryVehicles.addEventListener("click", function () { refreshVehicles(0); });
+        activeLink.addEventListener("change", updateVehicleControls);
         updateAccountFields();
+        updateVehicleControls();
         var adminDialog=document.getElementById("pilot-admin-dialog");
-        var adminSubmit=adminForm.querySelector("button[type=submit]");
         adminForm.addEventListener("submit", function (event) {
             if (adminForm.dataset.confirmed==="true") return;
             event.preventDefault();
             if (!adminForm.reportValidity()) return;
-            var active = adminForm.querySelector("input[name=Activo][type=checkbox]").checked;
+            var active = activeLink.checked;
+            if (active && !fleetReady) return;
             var message = active
                 ? companyAccount.checked ? "¿Confirmas esta empresa y las placas que podrá consultar?" : "¿Confirmas este vínculo, sus centros y vehículos autorizados?"
                 : "¿Confirmas que deseas desactivar el acceso de este piloto?";

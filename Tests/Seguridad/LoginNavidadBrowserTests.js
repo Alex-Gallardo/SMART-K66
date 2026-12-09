@@ -20,9 +20,14 @@ function renderFixture() {
     assert.match(view, /id="Usuario" name="Usuario" required/);
     assert.match(view, /id="Password" name="Password" required/);
     assert.match(view, /Main\.init\(\);\s*Login\.init\(\);/);
+    // Los assets navideños deben ir versionados para que el navegador no use una copia vieja en caché.
+    assert.match(view, /<link href="@navidadAsset\("~\/Content\/assets\/css\/login-navidad\.css"\)"/);
+    assert.match(view, /<script src="@navidadAsset\("~\/Content\/assets\/js\/login-navidad\.js"\)"/);
+    assert.doesNotMatch(view, /="~\/Content\/assets\/(css|js)\/login-navidad\./);
 
     // Reemplaza los helpers de MVC para el fixture independiente y carga los assets reales de la vista.
     return view.slice(view.indexOf('<!DOCTYPE html>'))
+        .replace(/@navidadAsset\("~\/([^"]+)"\)/g, (_, asset) => `${pathToFileURL(path.join(ui, asset)).href}?v=prueba`)
         .replace(/="~\/([^"]+)"/g, (_, asset) => `="${pathToFileURL(path.join(ui, asset)).href}"`)
         .replaceAll('@Url.Action("Login", "Seguridad")', '/')
         .replaceAll('@Url.Action("Pedido", "Inicio")', '/Inicio/Pedido')

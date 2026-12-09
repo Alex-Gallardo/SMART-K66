@@ -318,7 +318,7 @@
                 '<img src="' + logos.escocesa + '" alt="Escocesa">' +
                 '<img src="' + logos.graco + '" alt="Graco Pack">' +
             '</div>' +
-            '<p class="k66x-message-sign">Grupo K66</p>');
+            '<p class="k66x-message-sign">Equipo de Sistemas </p>');
         overlay.appendChild(message);
 
         var sleigh = el('div', 'k66x-sleigh', '<div class="k66x-sleigh-flip">' + escenas.sleigh() + '</div>');

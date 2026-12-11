@@ -99,6 +99,8 @@ $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) { throw 'Se requiere Node.js para las pruebas de interfaz.' }
 & $node.Source (Join-Path $PSScriptRoot 'analytics-sql.test.js') $sqlFixtures
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de agregación SQL fallaron.' }
+& $node.Source (Join-Path $PSScriptRoot 'analytics-summary-parity.test.js') $sqlFixtures
+if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de paridad con el SQL de referencia fallaron.' }
 & $node.Source (Join-Path $PSScriptRoot 'gerencia-comercial-ui.test.js')
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de interfaz fallaron.' }
 & $node.Source --check (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-analisis.js')

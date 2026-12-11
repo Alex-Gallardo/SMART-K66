@@ -254,12 +254,14 @@ public static class GerenciaComercialTests
         controller.AnalyticsPanel("all",desdeAvance,hastaAvance,"USD");
         Check(HanaHelper.Consultas.Count==5 && HanaHelper.Consultas.All(sql=>sql.Contains("AND H.\"CardCode\" LIKE 'CL%'")),"Los cinco bloques de Resumen excluyen exportación antes de agregar.");
         Check(HanaHelper.Consultas.All(sql=>!sql.Contains("H.\"DocCur\"") && !sql.Contains("TotalFrgn")) && HanaHelper.Parametros.All(ps=>Convert.ToString(ps.First(p=>p.ParameterName=="currency").Value)=="GTQ"),"Resumen usa LineTotal en GTQ sin excluir documentos locales emitidos en USD.");
+        Check(HanaHelper.Consultas.All(sql=>sql.Contains("H.\"CardCode\"<>'CL0149'") && sql.Contains("AND S.\"SlpName\" NOT IN ('OTROS','EMPLEADOS')")),"Resumen mantiene las exclusiones originales aunque la solicitud indique cobertura completa.");
+        Check(HanaHelper.Consultas.All(sql=>!sql.Contains("COALESCE(L.\"ItemCode\",'')<>''") && new[]{"SBOBOLIK","SBOESCOCESA","SBO_GRACO"}.All(schema=>!sql.Contains("LEFT JOIN \""+schema+"\".\"OSLP\""))),"Los cinco bloques conservan las líneas originales y requieren coincidencia OSLP.");
         HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
         for(int i=0;i<5;i++) HanaHelper.Resultados.Enqueue(datosExcel);
         var resumenExcel=controller.AnalyticsExcel("dashboard","all",desdeAvance,hastaAvance,"USD") as System.Web.Mvc.FileContentResult;
         Check(resumenExcel!=null && HanaHelper.Consultas.Count==5 && HanaHelper.Consultas.All(sql=>sql.Contains("AND H.\"CardCode\" LIKE 'CL%'") && !sql.Contains("H.\"DocCur\"")),"Excel de Resumen aplica el mismo criterio LOCAL a todas sus hojas.");
         using(var libro=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(resumenExcel.FileContents))) {
-            Check(libro.Workbook.Worksheets.Count==5 && libro.Workbook.Worksheets.All(hoja=>Convert.ToString(hoja.Cells[1,1].Value).Contains("GTQ · LOCAL sin IVA") && Convert.ToString(hoja.Cells[3,1].Value).Contains("importes locales SAP en GTQ")),"Excel identifica correctamente LOCAL y GTQ, aunque el enlace indique USD.");
+            Check(libro.Workbook.Worksheets.Count==5 && libro.Workbook.Worksheets.All(hoja=>Convert.ToString(hoja.Cells[1,1].Value).Contains("GTQ · LOCAL sin IVA") && Convert.ToString(hoja.Cells[3,1].Value).Contains("importes locales SAP en GTQ") && Convert.ToString(hoja.Cells[3,1].Value).Contains("Cobertura: Exclusiones Analytics")),"Excel identifica correctamente LOCAL y GTQ, aunque el enlace indique USD.");
         }
         try { DatosPrueba().Analytics(analyticsFiltro,"general",soloLocal:true); throw new Exception("Resumen LOCAL permitió otra moneda."); }
         catch(ArgumentException) { Check(true,"El DAL impide etiquetar un resumen LOCAL como USD."); }
@@ -377,7 +379,7 @@ public static class GerenciaComercialTests
             Action<string,string,string,string,string,string,string,int,int,IList<int>> capturar=(nombre,vista,empresa,clienteTerm,agenteTerm,codigoTerm,productoTerm,pagina,tamano,familiasTerm)=>{
                 HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
                 var filtroEscenario=new GerenciaComercialDA.Filtro{Empresa=empresa,Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31),Moneda=nombre=="producto-usd"?"USD":"GTQ",Pagina=pagina,Tamano=tamano,Buscar=busquedasEscenario.ContainsKey(nombre)?busquedasEscenario[nombre]:""};
-                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,false,familiasTerm,nombre.StartsWith("count-"),soloLocal:nombre.StartsWith("resumen-"));
+                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,nombre=="resumen-cobertura-analytics",familiasTerm,nombre.StartsWith("count-"),soloLocal:nombre.StartsWith("resumen-"));
                 consultas.Add(new{nombre,sql=HanaHelper.Consultas[0],parametros=HanaHelper.Parametros[0].Select(p=>p.Value is DateTime?(object)((DateTime)p.Value).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):p.Value).ToArray()});
             };
             capturar("clientes","clientes","","","","","",1,100,null);
@@ -410,12 +412,13 @@ public static class GerenciaComercialTests
             capturar("search-pagina","productos","BOLIK","","","","",2,1,null);
             capturar("count-caja","productos","BOLIK","","","","",9,1,null);
             capturar("count-vacio","productos","BOLIK","","","","",9,1,null);
-            foreach(string dimension in new[]{"general","tendencia","agentes","productos","conteos"})
+            foreach(string dimension in new[]{"general","tendencia","agentes","clientes","productos","producto-agente","conteos"})
                 capturar("resumen-"+dimension,dimension,"","","","","",1,100,null);
             foreach(string empresaResumen in new[]{"BOLIK","FAES","GRACO"})
                 capturar("resumen-"+empresaResumen,"general",empresaResumen,"","","","",1,100,null);
+            capturar("resumen-cobertura-analytics","general","","","","","",1,100,null);
             var serializador=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=8*1024*1024};
-            System.IO.File.WriteAllText(sqlFixturePath,serializador.Serialize(new{anio,consultas}),System.Text.Encoding.UTF8);
+            System.IO.File.WriteAllText(sqlFixturePath,serializador.Serialize(new{anio,consultas,alcance=escenarioDal.AgentesAutorizados.Select(a=>new{company=a.Empresa,code=a.CodigoSap}).ToArray()}),System.Text.Encoding.UTF8);
         }
         HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
         var clienteTermino="  O'Hara%_\\  ";

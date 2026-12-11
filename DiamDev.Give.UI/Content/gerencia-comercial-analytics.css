@@ -50,7 +50,7 @@
 .gca .gca-btn-accent, .gca .gca-btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .gca .gca-btn-accent:hover, .gca .gca-btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
 .gca .gca-toolbar { margin-bottom: 16px; background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 3px 12px #16324f05; }
-.gca .gca-filter-main { display: grid; grid-template-columns: minmax(130px,1fr) minmax(130px,1fr) minmax(110px,.7fr) auto; align-items: end; gap: 12px; padding: 16px 18px; }
+.gca .gca-filter-main { display: grid; grid-template-columns: minmax(130px,1fr) minmax(130px,1fr) auto; align-items: end; gap: 12px; padding: 16px 18px; }
 .gca .gca-field, .gca .gca-advanced-filters label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: #41607d; font-size: 11px; font-weight: 700; margin: 0; }
 .gca :is(input,select) { width: 100%; min-width: 0; height: 39px; margin: 0; padding: 7px 10px; border: 1px solid #cbd8e5; border-radius: 6px; background: #fff; color: #183b5a; font-size: 13px; font-weight: 400; box-shadow: none; color-scheme: light; }
 .gca :is(input,select):focus { border-color: #4f95cc; box-shadow: 0 0 0 3px #2680bd15; }

@@ -76,10 +76,10 @@ namespace DiamDev.Give.UI.Controllers
         {
             Response.Cache.SetNoStore();
             try {
-                var f = AnalyticsFiltro(empresa, desde, hasta, moneda, 1, MaximoExportacion);
-                var agentes = _datos.Analytics(f,"agentes",origen:origen);
+                var f = AnalyticsFiltro(empresa, desde, hasta, "GTQ", 1, MaximoExportacion);
+                var agentes = _datos.Analytics(f,"agentes",origen:origen,soloLocal:true);
                 if (agentes.Rows.Count > 0 && Convert.ToInt32(agentes.Rows[0]["total"]) > MaximoExportacion) throw new ArgumentException("Más de 10,000 agentes con movimientos. Seleccione una empresa.");
-                return JsonGrande(new { general=Filas(_datos.Analytics(f,"general",origen:origen)), tendencia=Filas(_datos.Analytics(f,"tendencia",origen:origen)), agentes=Filas(agentes), productos=Filas(_datos.Analytics(new GerenciaComercialDA.Filtro { Empresa=f.Empresa,Desde=f.Desde,Hasta=f.Hasta,Moneda=f.Moneda,Pagina=1,Tamano=5 },"productos",origen:origen)), conteos=Filas(_datos.Analytics(f,"conteos",origen:origen)), actualizado=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") });
+                return JsonGrande(new { general=Filas(_datos.Analytics(f,"general",origen:origen,soloLocal:true)), tendencia=Filas(_datos.Analytics(f,"tendencia",origen:origen,soloLocal:true)), agentes=Filas(agentes), productos=Filas(_datos.Analytics(new GerenciaComercialDA.Filtro { Empresa=f.Empresa,Desde=f.Desde,Hasta=f.Hasta,Moneda=f.Moneda,Pagina=1,Tamano=5 },"productos",origen:origen,soloLocal:true)), conteos=Filas(_datos.Analytics(f,"conteos",origen:origen,soloLocal:true)), actualizado=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") });
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
@@ -134,19 +134,20 @@ namespace DiamDev.Give.UI.Controllers
                 AnalyticsTexto(agente,cliente,codigo,producto,orden);
                 var vistas = vista=="dashboard" ? new[] {"general","agentes","clientes","productos","producto-agente"} : vista=="perfil-agente" ? new[] {"agentes","clientes","producto-agente"} : new[] {vista};
                 if (vistas.Any(v=>!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(v))) throw new ArgumentException("Vista inválida.");
-                var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,MaximoExportacion,buscar);
+                var soloLocal = vista == "dashboard";
+                var f=AnalyticsFiltro(empresa,desde,hasta,soloLocal ? "GTQ" : moneda,1,MaximoExportacion,buscar);
                 _datos.ValidarAgente(f.Empresa,agente,true);
                 if (!string.IsNullOrWhiteSpace(familias) && vista != "perfil-agente" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al perfil o a su detalle de productos.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,vista == "perfil-agente");
                 using(var paquete=new ExcelPackage()) {
                     foreach(string dimension in vistas) {
-                        var tabla=_datos.Analytics(f,dimension,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
+                        var tabla=_datos.Analytics(f,dimension,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos,soloLocal:soloLocal);
                         if(tabla.Rows.Count>0 && Convert.ToInt32(tabla.Rows[0]["total"])>MaximoExportacion) throw new ArgumentException("La exportación supera 10,000 filas por vista. Reduzca el rango o filtre.");
                         var hoja=paquete.Workbook.Worksheets.Add(dimension);
                         var columnas=tabla.Columns.Cast<DataColumn>().Where(c=>!new[] {"rowNumber","total"}.Contains(c.ColumnName)).ToList();
-                        hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+moneda;
+                        hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+f.Moneda+(soloLocal ? " · LOCAL sin IVA" : "");
                         hoja.Cells[2,1].Value=(empresa??"Todas")+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
-                        hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
+                        hoja.Cells[3,1].Value=(soloLocal ? "Ventas LOCAL sin IVA; importes locales SAP en GTQ. " : "Neto de líneas; moneda documental. ")+"Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
                         string contexto = vista == "perfil-agente" || seleccion != null ? "Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion) : "";
                         if (!string.IsNullOrWhiteSpace(cliente)) contexto += (contexto.Length > 0 ? " · " : "") + "Cliente: " + cliente.Trim();
                         if (!string.IsNullOrWhiteSpace(agente) && vista != "perfil-agente" && seleccion == null) contexto += (contexto.Length > 0 ? " · " : "") + "Agente: " + agente;

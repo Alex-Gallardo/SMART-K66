@@ -3,13 +3,14 @@
 'use strict';
 const root=document.getElementById('k66-analytics'); if(!root)return;
 const $=s=>root.querySelector(s); const $$=s=>[...root.querySelectorAll(s)];
-const money = n => state.currency+' ' + Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-const shortMoney = n => state.currency+' '+(Math.abs(n)>=1e6?(n/1e6).toFixed(2)+'M':Math.abs(n)>=1000?(n/1000).toFixed(1)+'K':n.toFixed(0));
+const currency='GTQ';
+const money = n => currency+' ' + Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const shortMoney = n => currency+' '+(Math.abs(n)>=1e6?(n/1e6).toFixed(2)+'M':Math.abs(n)>=1000?(n/1000).toFixed(1)+'K':n.toFixed(0));
 const number = n => Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
 const pct = n => (n===null?'N/D':(n>=0?'+':'')+n.toFixed(2)+'%');
 const safe = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const companies=['GRACO','FAES','BOLIK'];
-const state={profileFamilies:[],detailFamilies:[],profileAgent:'',profileSort:'current',profileDesc:true,view:'dashboard',company:'all',currency:'GTQ',origen:false,from:'',to:'',search:'',sort:null,sortDesc:true,page:1,pageSize:15,agent:'',client:'',code:'',product:''};
+const state={profileFamilies:[],detailFamilies:[],profileAgent:'',profileSort:'current',profileDesc:true,view:'dashboard',company:'all',origen:false,from:'',to:'',search:'',sort:null,sortDesc:true,page:1,pageSize:15,agent:'',client:'',code:'',product:''};
 const months=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 
 const liveData={general:[],agentes:[],productos:[],tendencia:[],clientes:[],"producto-agente":[],"agente-tendencia":[]};
@@ -18,7 +19,7 @@ let liveLoaded=false,requestSerial=0,detailSerial=0,profileSerial=0,counts=[],pr
 let familyOptions=null,familyPromise=null,familyGeneration=0,profileReady=false,familyTimer;
 const agentView='agentes',customerView='clientes',productView='productos',productAgentView='producto-agente';
 function filtered(view){return liveData[view]||[];}
-function query(extra={}){return new URLSearchParams({empresa:state.company,desde:state.from,hasta:state.to,moneda:state.currency,origen:String(state.origen),...extra});}
+function query(extra={}){return new URLSearchParams({empresa:state.company,desde:state.from,hasta:state.to,moneda:currency,origen:String(state.origen),...extra});}
 async function request(kind,params={}){
  const response=await fetch(root.dataset[kind]+'?'+query(params),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
  if(response.redirected&&/login/i.test(response.url)){window.location.href=response.url;throw Error('La sesión terminó.');}
@@ -36,7 +37,7 @@ async function loadSales(){
  }catch(e){if(serial!==requestSerial)return;Object.keys(liveData).forEach(k=>liveData[k]=[]);counts=[];render();$('#periodLabel').textContent='Datos no disponibles';toast(e.message);}
  finally{if(serial===requestSerial){$('#applyBtn').disabled=false;updateDetailActions();root.setAttribute('aria-busy','false');}}
 }
-function metricValue(value){value=String(value);return value.startsWith(state.currency+' ')?'<span class="gca-kpi-currency">'+safe(state.currency)+'</span><span class="gca-kpi-amount">'+safe(value.slice(state.currency.length+1))+'</span>':safe(value);}
+function metricValue(value){value=String(value);return value.startsWith(currency+' ')?'<span class="gca-kpi-currency">'+safe(currency)+'</span><span class="gca-kpi-amount">'+safe(value.slice(currency.length+1))+'</span>':safe(value);}
 function metricIcon(value){const icons={'▤':'icon-file-text','▥':'icon-bar-chart','↗':'icon-bar-chart','♧':'icon-group','◇':'icon-th-large'};return '<i class="'+(icons[value]||'icon-bar-chart')+'" aria-hidden="true"></i>';}
 function total(rows,key){return rows.reduce((s,r)=>s+Number(r[key]||0),0)}
 function change(row){return row.current-row.previous}
@@ -67,7 +68,7 @@ const columns={
  productos:[['unit','Unidad'],['code','Código'],['name','Nombre'],['company','Empresa'],['qtyPrevious','Cantidad anterior','number'],['previous','Venta año anterior','money'],['qtyCurrent','Cantidad actual','number'],['current','Venta año actual','money'],['diff','Diferencia','money'],['growth','% Diferencia','pct'],['participation','% Participación','pct']],
  'producto-agente':[['unit','Unidad'],['code','Código'],['name','Nombre'],['agent','Agente'],['company','Empresa'],['qtyPrevious','Cantidad anterior','number'],['previous','Venta año anterior','money'],['qtyCurrent','Cantidad actual','number'],['current','Venta año actual','money'],['diff','Diferencia','money'],['growth','% Diferencia','pct'],['participation','% Participación','pct']]
 };
-const info={dashboard:['Resumen comercial','Análisis de ventas por empresa, agentes, clientes y productos'],general:['Venta general','Comparativo por empresa y tipo de venta'],agentes:['Análisis por agente–empresa','Venta neta y crecimiento por agente en las tres empresas'],clientes:['Análisis por cliente','Ventas consolidadas por cliente y empresa'],productos:['Análisis por producto','Rendimiento y participación de los productos vendidos'],'producto-agente':['Análisis producto–agente','Ventas por producto y vendedor asignado'],'perfil-agente':['Perfil comercial del agente','Indicadores, evolución de ventas, mejores clientes y productos por agente']};
+const info={dashboard:['Resumen comercial','Ventas LOCAL · GTQ sin IVA · comparación del período seleccionado'],general:['Venta general','Comparativo por empresa y tipo de venta'],agentes:['Análisis por agente–empresa','Venta neta y crecimiento por agente en las tres empresas'],clientes:['Análisis por cliente','Ventas consolidadas por cliente y empresa'],productos:['Análisis por producto','Rendimiento y participación de los productos vendidos'],'producto-agente':['Análisis producto–agente','Ventas por producto y vendedor asignado'],'perfil-agente':['Perfil comercial del agente','Indicadores, evolución de ventas, mejores clientes y productos por agente']};
 
 let detailTimer,detailReady=false;
 function updateDetailActions(){
@@ -223,9 +224,9 @@ $('#clearFilters').onclick=()=>{resetDetailFilters(true);populateAdvancedFilters
 
 const now=new Date(),date=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 state.from=date(new Date(now.getFullYear(),0,1));state.to=date(now);$('#startDate').value=state.from;$('#endDate').value=state.to;
-$('#currency').onchange=e=>{state.currency=e.target.value;loadSales();};$('#coverage').onchange=e=>{state.origen=e.target.value==='true';loadSales();};
+$('#coverage').onchange=e=>{state.origen=e.target.value==='true';loadSales();};
 $('#profileDetails').onclick=()=>{if(!profileReady)return;const agent=state.profileAgent;state.view='producto-agente';resetDetailFilters();state.agent=agent;state.detailFamilies=state.company==='BOLIK'?[...state.profileFamilies]:[];render();};
-$('#printBtn').onclick=()=>{if(!liveLoaded)return toast('Cargue los datos antes de imprimir.');if(columns[state.view]&&!detailReady)return toast('Espere a que termine correctamente la consulta.');if(state.view==='perfil-agente'&&!profileReady)return toast('Espere a que se cargue el perfil.');$('#printContext').textContent=(state.company==='all'?'Todas las empresas':state.company)+' · '+state.from+' al '+state.to+' · '+state.currency+' · '+(state.origen?'Cobertura Analytics':'Cobertura completa')+(state.view==='perfil-agente'?' · Agente: '+($('#profileName').textContent||state.profileAgent):'')+((state.view==='perfil-agente'&&state.company==='BOLIK')||state.detailFamilies.length?' · Familias PT: '+familyDescription(state.view==='perfil-agente'?state.profileFamilies:state.detailFamilies):'')+(detailContext()?' · '+detailContext():'')+' · Impresión de la vista actual; las tablas muestran su página visible. Excel incluye el detalle filtrado completo.';window.print();};
+$('#printBtn').onclick=()=>{if(!liveLoaded)return toast('Cargue los datos antes de imprimir.');if(columns[state.view]&&!detailReady)return toast('Espere a que termine correctamente la consulta.');if(state.view==='perfil-agente'&&!profileReady)return toast('Espere a que se cargue el perfil.');$('#printContext').textContent=(state.company==='all'?'Todas las empresas':state.company)+' · '+state.from+' al '+state.to+' · '+currency+(state.view==='dashboard'?' · LOCAL sin IVA':'')+' · '+(state.origen?'Cobertura Analytics':'Cobertura completa')+(state.view==='perfil-agente'?' · Agente: '+($('#profileName').textContent||state.profileAgent):'')+((state.view==='perfil-agente'&&state.company==='BOLIK')||state.detailFamilies.length?' · Familias PT: '+familyDescription(state.view==='perfil-agente'?state.profileFamilies:state.detailFamilies):'')+(detailContext()?' · '+detailContext():'')+' · Impresión de la vista actual; las tablas muestran su página visible. Excel incluye el detalle filtrado completo.';window.print();};
 $('#profileFamilyToggle').onclick=()=>{const open=$('#profileFamilyOptions').hidden;$('#profileFamilyOptions').hidden=!open;$('#profileFamilyToggle').setAttribute('aria-expanded',String(open));};
 $('#profileFamilyRetry').onclick=()=>renderAgentProfile();
 $('#profileFamilyAll').onclick=()=>{if(!familyOptions||state.company!=='BOLIK')return;state.profileFamilies=familyOptions.map(r=>String(r.code));clearTimeout(familyTimer);renderAgentProfile();};

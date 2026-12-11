@@ -25,10 +25,10 @@ const {DatabaseSync}=require('node:sqlite');
   db.exec(`CREATE TABLE "${s}".OSLP(SlpCode INTEGER,SlpName TEXT);CREATE TABLE "${s}".OITM(ItemCode TEXT,ItemName TEXT,ItmsGrpCod INTEGER,InvntryUom TEXT);`);
  }
  let id=0;
- function movement(company,{client='CL001',agent=2,code='P1',amount=100,credit=false,canceled=false,currency='GTQ',date=year+'-01-05',type='I'}={}){
+ function movement(company,{client='CL001',agent=2,code='P1',unit='UN',amount=100,credit=false,canceled=false,currency='GTQ',date=year+'-01-05',type='I'}={}){
   const s=schemas[company],no=++id,h=credit?'ORIN':'OINV',l=credit?'RIN1':'INV1';
   db.prepare(`INSERT INTO "${s}"."${h}" VALUES(?,?,?,?,?,?,?,?)`).run(no,agent,client,client,date,currency,canceled?'Y':'N',type);
-  db.prepare(`INSERT INTO "${s}"."${l}" VALUES(?,?,?,?,?,?,?)`).run(no,code,'Descripción de línea','UN',amount,amount/8,1);
+  db.prepare(`INSERT INTO "${s}"."${l}" VALUES(?,?,?,?,?,?,?)`).run(no,code,'Descripción de línea',unit,amount,amount/8,1);
  }
  function clearMovements(){for(const s of Object.values(schemas))for(const t of ['OINV','ORIN','INV1','RIN1'])db.exec(`DELETE FROM "${s}"."${t}";`);}
  function seed(){
@@ -81,6 +81,8 @@ const {DatabaseSync}=require('node:sqlite');
   ['Cancelados y documentos de servicio',()=>{movement('FAES',{amount:1000,canceled:true});movement('BOLIK',{amount:1000,credit:true,canceled:true});movement('GRACO',{amount:500,type:'S'});}],
   ['Límites de fechas y fuera de rango',()=>{for(const n of ['01','31']){movement('GRACO',{amount:20,date:year+'-01-'+n});movement('GRACO',{amount:10,date:(year-1)+'-01-'+n});}movement('BOLIK',{amount:900,date:year+'-02-01'});}],
   ['Alias de moneda local',()=>{movement('BOLIK',{amount:11,currency:'Q'});movement('FAES',{amount:13,currency:'QTZ'});}],
+  ['Producto agregado antes de ordenar',()=>{movement('GRACO',{code:'P3',amount:80});movement('GRACO',{code:'P3',unit:'CAJA',amount:80});}],
+  ['Cliente y producto solo del año anterior',()=>movement('BOLIK',{client:'CL004',code:'P4',date:(year-1)+'-01-05'})],
   ['Movimiento de importe cero',()=>movement('GRACO',{client:'CL004',amount:0})],
   ['Solo créditos',()=>{clearMovements();movement('BOLIK',{amount:30,credit:true});movement('BOLIK',{amount:20,credit:true,date:(year-1)+'-01-05'});}],
   ['Sin movimientos',()=>clearMovements()]
@@ -90,7 +92,24 @@ const {DatabaseSync}=require('node:sqlite');
   for(const d of dimensions)compare(actual('resumen-'+d),expected[d],d,name);
   for(const company of Object.keys(schemas))compare(actual('resumen-'+company),expected[company],'general',name+' '+company);
   compare(actual('resumen-cobertura-analytics'),actual('resumen-general'),'general',name+': criterios fijos');
-  if(/Exclusión|OSLP|nulo$/.test(name)&&!name.includes('código'))assert.ok(actual('resumen-conteos').every(r=>r.clients===2&&r.products===2),name+': conteos excluyen movimientos descartados');
+  const counts=actual('resumen-conteos');
+  for(const company of Object.keys(schemas)){
+   const seen=counts.find(r=>r.company===company);
+   for(const [metric,d] of [['clients','clientes'],['products','productos']]){
+    assert.equal(seen?.[metric]||0,expected[d].filter(r=>r.company===company).length,name+': '+company+' '+metric);
+   }
+  }
+  const products=actual('resumen-productos');
+  assert.equal(products.length,expected.productos.length,name+': un resultado por empresa y código para ordenar el ranking');
+  for(const r of actual('resumen-general')){
+   const other=expected.general.find(s=>s.company===r.company);
+   const percentage=other.previous===0?null:100*(other.current-other.previous)/other.previous;
+   if(percentage===null)assert.equal(r.growth,null);else assert.ok(Math.abs(r.growth-percentage)<1e-8,name+': variación sobre la base con su signo');
+  }
+  if(name==='Producto agregado antes de ordenar'){
+   assert.equal(products[0].code,'P3');assert.equal(products[0].current,160);
+   assert.equal(products[0].unit,'UNIDADES MIXTAS');assert.equal(products[0].qtyCurrent,null);
+  }
  }
  console.log('OK paridad: '+cases.length+' escenarios; seis dimensiones y tres empresas contra el SQL original, con LOCAL y el mismo alcance.');
  }finally{db.close();}

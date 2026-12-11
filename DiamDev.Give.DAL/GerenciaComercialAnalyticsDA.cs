@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.Odbc;
 using System.Linq;
+using System.Globalization;
 
 namespace DiamDev.Give.DAL
 {
@@ -18,12 +19,41 @@ namespace DiamDev.Give.DAL
             return ConsultaHana("SELECT G.\"ItmsGrpCod\" AS \"code\", G.\"ItmsGrpNam\" AS \"name\" FROM " + schema + ".\"OITB\" G WHERE UPPER(G.\"ItmsGrpNam\") LIKE 'PT%' AND EXISTS (SELECT 1 FROM " + schema + ".\"OITM\" I WHERE I.\"ItmsGrpCod\"=G.\"ItmsGrpCod\") ORDER BY G.\"ItmsGrpNam\"");
         }
 
-        private static string AnalyticsPatronCliente(string cliente)
+        private static string AnalyticsPatron(string cliente)
         {
             return "%" + (cliente ?? "").Trim().ToUpperInvariant().Replace("\\","\\\\").Replace("%","\\%").Replace("_","\\_") + "%";
         }
 
-        public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, bool origen = false, IList<int> familias = null)
+        private static string AnalyticsPatronNumero(string buscar)
+        {
+            decimal numero;
+            string texto=(buscar ?? "").Trim();
+            if(decimal.TryParse(texto,NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out numero))
+                texto=numero.ToString("0.############################",CultureInfo.InvariantCulture);
+            return AnalyticsPatron(texto);
+        }
+
+        private static string AnalyticsBusqueda(string vista)
+        {
+            var campos = new List<string> { "company", "previous", "current", "diff", "growth", "participation" };
+            switch (vista) {
+                case "general": campos.AddRange(new[] { "type", "rank" }); break;
+                case "agentes": campos.AddRange(new[] { "agent", "agentCode", "indicator" }); break;
+                case "clientes":
+                case "productos":
+                case "producto-agente":
+                    campos.AddRange(new[] { "code", "name", "unit", "qtyPrevious", "qtyCurrent" });
+                    if (vista != "productos") campos.Add("agent");
+                    break;
+                case "clientes-ranking": campos.AddRange(new[] { "code", "name", "agent" }); break;
+                default: campos.AddRange(new[] { "monthKey", "month" }); break;
+            }
+            // Solo columnas de negocio conocidas; no se busca en claves internas ni metadatos de paginación.
+            var numericos = new[] { "previous", "current", "diff", "growth", "participation", "rank", "qtyPrevious", "qtyCurrent", "month" };
+            return "(" + string.Join(" OR ", campos.Select(c => "UPPER(COALESCE(TO_NVARCHAR(G.\"" + c + "\"),'')) LIKE B.\"" + (numericos.Contains(c) ? "Numero" : "Termino") + "\" ESCAPE '\\'")) + ")";
+        }
+
+        public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, bool origen = false, IList<int> familias = null, bool soloTotal = false)
         {
             ValidarAgente(f.Empresa,agente,true);
             if (!AnalyticsVistas.Contains(vista)) throw new ArgumentException("Vista inválida.");
@@ -70,27 +100,31 @@ namespace DiamDev.Give.DAL
             ps.Add(new OdbcParameter("agent",OdbcType.NVarChar){Value=agente ?? ""});
             ps.Add(new OdbcParameter("agent2",OdbcType.NVarChar){Value=agente ?? ""});
             if (filtrarCliente) {
-                ps.Add(new OdbcParameter("clientCode",OdbcType.NVarChar){Value=AnalyticsPatronCliente(cliente)});
-                ps.Add(new OdbcParameter("clientName",OdbcType.NVarChar){Value=AnalyticsPatronCliente(cliente)});
+                ps.Add(new OdbcParameter("clientCode",OdbcType.NVarChar){Value=AnalyticsPatron(cliente)});
+                ps.Add(new OdbcParameter("clientName",OdbcType.NVarChar){Value=AnalyticsPatron(cliente)});
             }
             if (vista == "conteos") return ConsultaHana(cte + " " + agregado, ps.ToArray());
             string campoNombre = new[] { "clientes","clientes-ranking","productos","producto-agente" }.Contains(vista) ? "G.\"name\"" : vista == "agentes" ? "G.\"agent\"" : "G.\"company\"";
             string campoCodigo = new[] { "clientes","clientes-ranking","productos","producto-agente" }.Contains(vista) ? "G.\"code\"" : "G.\"company\"";
-            string buscar = (f.Buscar ?? "").ToUpperInvariant();
-            ps.Add(new OdbcParameter("search",OdbcType.NVarChar){Value="%" + buscar.Replace("%","\\%").Replace("_","\\_") + "%"});
-            ps.Add(new OdbcParameter("client",OdbcType.NVarChar){Value=vistaProductos ? "%" : AnalyticsPatronCliente(cliente)});
-            ps.Add(new OdbcParameter("code",OdbcType.NVarChar){Value="%" + (codigo ?? "").ToUpperInvariant().Replace("%","\\%").Replace("_","\\_") + "%"});
-            ps.Add(new OdbcParameter("product",OdbcType.NVarChar){Value="%" + (producto ?? "").ToUpperInvariant().Replace("%","\\%").Replace("_","\\_") + "%"});
+            cte += ", Busqueda AS (SELECT CAST(? AS NVARCHAR(402)) AS \"Termino\", CAST(? AS NVARCHAR(402)) AS \"Numero\" FROM DUMMY)";
+            ps.Add(new OdbcParameter("search",OdbcType.NVarChar){Value=AnalyticsPatron(f.Buscar)});
+            ps.Add(new OdbcParameter("searchNumber",OdbcType.NVarChar){Value=AnalyticsPatronNumero(f.Buscar)});
+            ps.Add(new OdbcParameter("client",OdbcType.NVarChar){Value=vistaProductos ? "%" : AnalyticsPatron(cliente)});
+            ps.Add(new OdbcParameter("code",OdbcType.NVarChar){Value=AnalyticsPatron(codigo)});
+            ps.Add(new OdbcParameter("product",OdbcType.NVarChar){Value=AnalyticsPatron(producto)});
             string orderColumn = new[] { "current","previous","qtyCurrent","qtyPrevious","company","diff","growth","participation","name","code","agent","unit","type","month","rank","indicator" }.Contains(orden) ? orden : "current";
             // Los identificadores de orden se limitan también a columnas presentes en cada dimensión.
             if (!new[] {"current","previous","qtyCurrent","qtyPrevious","diff","growth","participation","rank","indicator","company"}.Contains(orderColumn) && !select.Contains("\"" + orderColumn + "\"")) orderColumn = "current";
             string estable = vista=="general" ? "\"company\",\"type\"" : vista=="agentes" ? "\"company\",\"agentKey\"" : vista=="clientes-ranking" ? "\"company\",\"code\",\"agentKey\"" : vista=="clientes" ? "\"company\",\"code\"" : vista=="productos" ? "\"company\",\"code\",\"name\",\"unit\"" : vista=="producto-agente" ? "\"company\",\"code\",\"name\",\"agentKey\",\"unit\"" : "\"company\",\"monthKey\",\"month\"";
             string baseParticipacion = filtrarCliente ? "\"baseCurrent\"" : "SUM(\"current\") OVER(PARTITION BY \"company\")";
             string origenGrupo = filtrarCliente ? "G0 JOIN BaseCliente ON BaseCliente.\"baseCompany\"=G0.\"company\"" : "G0";
-            string sql = cte + ", G0 AS (" + agregado + "), G AS (SELECT G0.*, \"current\"-\"previous\" AS \"diff\", CASE WHEN \"previous\"=0 THEN NULL ELSE 100*(\"current\"-\"previous\")/ABS(\"previous\") END AS \"growth\", CASE WHEN " + baseParticipacion + "=0 THEN NULL ELSE 100*\"current\"/" + baseParticipacion + " END AS \"participation\", CASE WHEN \"current\">\"previous\" THEN 'SUBE' WHEN \"current\"<\"previous\" THEN 'BAJA' ELSE 'IGUAL' END AS \"indicator\", ROW_NUMBER() OVER(ORDER BY \"current\" DESC," + estable + ") AS \"rank\" FROM " + origenGrupo + "), R AS (SELECT G.*,COUNT(*) OVER() AS \"total\",ROW_NUMBER() OVER(ORDER BY G.\"" + orderColumn + "\" " + (descendente ? "DESC" : "ASC") + ",G.\"rank\") AS \"rowNumber\" FROM G WHERE UPPER(COALESCE(" + campoNombre + ",'' ) || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'') || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'')) LIKE ? ESCAPE '\\') SELECT * FROM R WHERE \"rowNumber\">? AND \"rowNumber\"<=? ORDER BY \"rowNumber\"";
+            string sql = cte + ", G0 AS (" + agregado + "), G AS (SELECT G0.*, \"current\"-\"previous\" AS \"diff\", CASE WHEN \"previous\"=0 THEN NULL ELSE 100*(\"current\"-\"previous\")/ABS(\"previous\") END AS \"growth\", CASE WHEN " + baseParticipacion + "=0 THEN NULL ELSE 100*\"current\"/" + baseParticipacion + " END AS \"participation\", CASE WHEN \"current\">\"previous\" THEN 'SUBE' WHEN \"current\"<\"previous\" THEN 'BAJA' ELSE 'IGUAL' END AS \"indicator\", ROW_NUMBER() OVER(ORDER BY \"current\" DESC," + estable + ") AS \"rank\" FROM " + origenGrupo + "), R AS (SELECT G.*,COUNT(*) OVER() AS \"total\",ROW_NUMBER() OVER(ORDER BY G.\"" + orderColumn + "\" " + (descendente ? "DESC" : "ASC") + ",G.\"rank\") AS \"rowNumber\" FROM G CROSS JOIN Busqueda B WHERE " + AnalyticsBusqueda(vista) + " AND UPPER(COALESCE(" + campoNombre + ",'') || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'')) LIKE ? ESCAPE '\\')";
+            if (soloTotal) {
+                return ConsultaHana(sql + " SELECT COUNT(*) AS \"total\" FROM R",ps.ToArray());
+            }
             ps.Add(new OdbcParameter("offset",OdbcType.Int){Value=(f.Pagina-1)*f.Tamano});
             ps.Add(new OdbcParameter("end",OdbcType.Int){Value=f.Pagina*f.Tamano});
-            return ConsultaHana(sql, ps.ToArray());
+            return ConsultaHana(sql + " SELECT * FROM R WHERE \"rowNumber\">? AND \"rowNumber\"<=? ORDER BY \"rowNumber\"", ps.ToArray());
         }
     }
 }

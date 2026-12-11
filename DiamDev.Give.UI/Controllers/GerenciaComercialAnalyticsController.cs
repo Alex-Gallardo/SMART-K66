@@ -95,7 +95,22 @@ namespace DiamDev.Give.UI.Controllers
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,false);
                 var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
                 int total=tabla.Rows.Count==0?0:Convert.ToInt32(tabla.Rows[0]["total"]);
-                return JsonGrande(new {rows=Filas(tabla),total,pagina});
+                if (tabla.Rows.Count==0 && f.Pagina>1) {
+                    var conteo=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos,true);
+                    total=Convert.ToInt32(conteo.Rows[0]["total"]);
+                    f.Pagina=Math.Max(1,Math.Min(f.Pagina,(int)Math.Ceiling(total/(double)f.Tamano)));
+                    if (total>0) {
+                        tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
+                        // Si el conjunto volvió a cambiar entre lecturas, recuperar una vez la primera página.
+                        if (tabla.Rows.Count==0 && f.Pagina>1) {
+                            f.Pagina=1;
+                            tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
+                        }
+                        total=tabla.Rows.Count==0?0:Convert.ToInt32(tabla.Rows[0]["total"]);
+                    }
+                    if (total==0) f.Pagina=1;
+                }
+                return JsonGrande(new {rows=Filas(tabla),total,pagina=f.Pagina});
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
@@ -134,6 +149,10 @@ namespace DiamDev.Give.UI.Controllers
                         hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
                         string contexto = vista == "perfil-agente" || seleccion != null ? "Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion) : "";
                         if (!string.IsNullOrWhiteSpace(cliente)) contexto += (contexto.Length > 0 ? " · " : "") + "Cliente: " + cliente.Trim();
+                        if (!string.IsNullOrWhiteSpace(agente) && vista != "perfil-agente" && seleccion == null) contexto += (contexto.Length > 0 ? " · " : "") + "Agente: " + agente;
+                        if (!string.IsNullOrWhiteSpace(buscar)) contexto += (contexto.Length > 0 ? " · " : "") + "Búsqueda: " + buscar.Trim();
+                        if (!string.IsNullOrWhiteSpace(codigo)) contexto += (contexto.Length > 0 ? " · " : "") + (dimension=="clientes" ? "Código de cliente: " : "Código de producto: ") + codigo.Trim();
+                        if (!string.IsNullOrWhiteSpace(producto)) contexto += (contexto.Length > 0 ? " · " : "") + "Producto: " + producto.Trim();
                         if (contexto.Length > 0) hoja.Cells[4,1].Value=CeldaSegura(contexto);
                         var etiquetas = new Dictionary<string,string> { {"company","Empresa"},{"agent","Agente"},{"agentCode","Código agente SAP"},{"agentKey","Empresa y agente"},{"code","Código"},{"name","Nombre"},{"unit","Unidad"},{"current","Venta actual"},{"previous","Venta anterior"},{"qtyCurrent","Cantidad actual"},{"qtyPrevious","Cantidad anterior"},{"diff","Diferencia"},{"growth","Variación %"},{"participation","Participación empresa %"},{"rank","Ranking"},{"indicator","Indicador"},{"type","Tipo"} };
                         for(int c=0;c<columnas.Count;c++) { string key=columnas[c].ColumnName; hoja.Cells[5,c+1].Value=etiquetas.ContainsKey(key)?etiquetas[key]:key; }

@@ -180,7 +180,7 @@ public static class GerenciaComercialTests
         Check(analyticsSql.Contains("\"agentKey\"") && analyticsSql.Contains("\"SlpCode\"") && analyticsSql.Contains("\"unitMsr\""), "Agentes por empresa y código; cantidades por unidad.");
         Check(analyticsSql.Contains("ROW_NUMBER()") && analyticsSql.Contains("COUNT(*) OVER()") && analyticsSql.Contains("\"rowNumber\">?"), "Paginación y conteo en SAP.");
         Check(analyticsSql.Contains("PARTITION BY \"company\"") && !analyticsSql.Contains("CL0149"), "Participación por empresa y cobertura completa predeterminada.");
-        Check(ParametrosComerciales(0).Length == 13 && Convert.ToString(ParametrosComerciales(0)[5].Value) == "FAES|2" && Convert.ToInt32(ParametrosComerciales(0)[11].Value) == 25, "Filtros e índices de página parametrizados.");
+        Check(ParametrosComerciales(0).Length == 14 && Convert.ToString(ParametrosComerciales(0)[5].Value) == "FAES|2" && Convert.ToInt32(ParametrosComerciales(0)[12].Value) == 25, "Filtros e índices de página parametrizados.");
         HanaHelper.Consultas.Clear();
         DatosPrueba().Analytics(analyticsFiltro, "general", orden:"current;DROP TABLE X", origen:true);
         Check(HanaHelper.Consultas[0].Contains("CL0149") && !HanaHelper.Consultas[0].Contains("DROP TABLE"), "Exclusiones explícitas y orden restringido.");
@@ -197,7 +197,7 @@ public static class GerenciaComercialTests
         string familiaSql = HanaHelper.Consultas[0];
         var familiaParametros = ParametrosComerciales(0);
         Check(familiaSql.Split(new[] {"I.\"ItmsGrpCod\" IN (?,?)"}, StringSplitOptions.None).Length == 3, "Familias parametrizadas en facturas y notas de crédito.");
-        Check(familiaParametros.Length == 17 && familiaParametros.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106}) && Convert.ToString(familiaParametros[9].Value) == "BOLIK|2", "Orden posicional ODBC: familias de cada movimiento antes del agente.");
+        Check(familiaParametros.Length == 18 && familiaParametros.Skip(5).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106}) && Convert.ToString(familiaParametros[9].Value) == "BOLIK|2", "Orden posicional ODBC: familias de cada movimiento antes del agente.");
         Check(familiaSql.Contains("P.\"BeforeFrom\"") && !familiaSql.Contains("105") && familiaSql.Contains("\"SBOBOLIK\".\"OINV\"") && !familiaSql.Contains("SBOESCOCESA"), "Mismo filtro en ambos períodos, limitado al schema de BOLIK.");
         try { analytics.Analytics(analyticsFiltro, "agentes", familias:new[] {105}); throw new Exception("Familias fuera de BOLIK."); }
         catch(ArgumentException) { Check(true,"Familias restringidas a BOLIK en la capa de datos."); }
@@ -351,11 +351,17 @@ public static class GerenciaComercialTests
                 new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="7-Ana"},
                 new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705003L,Codigo="2-Ana"}
             });
+            var busquedasEscenario=new Dictionary<string,string>{
+                {"search-unidad","CAJA"},{"search-mixtas","UNIDADES MIXTAS"},{"search-agente","Ana"},
+                {"search-empresa","FAES"},{"search-tipo","LOCAL"},{"search-indicador","SUBE"},
+                {"search-decimal","160.00"},{"search-importe","160"},{"search-nombre","Cliente Beta"},{"search-interno","BOLIK|2"},
+                {"search-combinada","120"},{"search-pagina","CAJA"},{"count-caja","CAJA"},{"count-vacio","No existe"}
+            };
             var consultas=new List<object>();
             Action<string,string,string,string,string,string,string,int,int,IList<int>> capturar=(nombre,vista,empresa,clienteTerm,agenteTerm,codigoTerm,productoTerm,pagina,tamano,familiasTerm)=>{
                 HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
-                var filtroEscenario=new GerenciaComercialDA.Filtro{Empresa=empresa,Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31),Moneda=nombre=="producto-usd"?"USD":"GTQ",Pagina=pagina,Tamano=tamano,Buscar=""};
-                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,false,familiasTerm);
+                var filtroEscenario=new GerenciaComercialDA.Filtro{Empresa=empresa,Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31),Moneda=nombre=="producto-usd"?"USD":"GTQ",Pagina=pagina,Tamano=tamano,Buscar=busquedasEscenario.ContainsKey(nombre)?busquedasEscenario[nombre]:""};
+                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,false,familiasTerm,nombre.StartsWith("count-"));
                 consultas.Add(new{nombre,sql=HanaHelper.Consultas[0],parametros=HanaHelper.Parametros[0].Select(p=>p.Value is DateTime?(object)((DateTime)p.Value).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):p.Value).ToArray()});
             };
             capturar("clientes","clientes","","","","","",1,100,null);
@@ -374,6 +380,20 @@ public static class GerenciaComercialTests
             capturar("producto-usd","productos","BOLIK","C1","","","",1,100,null);
             capturar("productos-todas","productos","","C1","","","",1,100,null);
             capturar("productos-blanco","productos","BOLIK","   ","","","",1,100,null);
+            capturar("search-unidad","productos","BOLIK","","","","",1,100,null);
+            capturar("search-mixtas","clientes","BOLIK","","","","",1,100,null);
+            capturar("search-agente","producto-agente","BOLIK","","","","",1,100,null);
+            capturar("search-empresa","clientes","","","","","",1,100,null);
+            capturar("search-tipo","general","","","","","",1,100,null);
+            capturar("search-indicador","agentes","","","","","",1,100,null);
+            capturar("search-importe","clientes","BOLIK","","","","",1,100,null);
+            capturar("search-decimal","clientes","BOLIK","","","","",1,100,null);
+            capturar("search-nombre","clientes","BOLIK","","","","",1,100,null);
+            capturar("search-interno","clientes","BOLIK","","","","",1,100,null);
+            capturar("search-combinada","productos","BOLIK","C1","","","",1,100,null);
+            capturar("search-pagina","productos","BOLIK","","","","",2,1,null);
+            capturar("count-caja","productos","BOLIK","","","","",9,1,null);
+            capturar("count-vacio","productos","BOLIK","","","","",9,1,null);
             var serializador=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=8*1024*1024};
             System.IO.File.WriteAllText(sqlFixturePath,serializador.Serialize(new{anio,consultas}),System.Text.Encoding.UTF8);
         }
@@ -398,6 +418,40 @@ public static class GerenciaComercialTests
             Check(Convert.ToString(hoja.Cells[4,1].Value)=="Cliente: alfa","Excel identifica el filtro de cliente.");
             Check(hoja.Cells[6,4].Value==null && Convert.ToDouble(hoja.Cells[6,5].Value)==160d,"Excel conserva cantidad no aplicable vacía y venta numérica consolidada.");
         }
+        HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
+        var buscarEspecial=(GerenciaComercialDA.Filtro)Invoke("AnalyticsFiltro","BOLIK",desdeAvance,hastaAvance,"GTQ",1,25,"50%_\\");
+        DatosPrueba().Analytics(buscarEspecial,"clientes");
+        Check(ParametrosComerciales(0).Any(p=>p.ParameterName=="search"&&Convert.ToString(p.Value)=="%50\\%\\_\\\\%"),"La búsqueda general trata los comodines como texto literal.");
+        var busquedaSql=typeof(GerenciaComercialDA).GetMethod("AnalyticsBusqueda",BindingFlags.Static|BindingFlags.NonPublic);
+        string camposCliente=(string)busquedaSql.Invoke(null,new object[]{"clientes"});
+        Check(camposCliente.Contains("G.\"unit\"")&&camposCliente.Contains("G.\"agent\"")&&camposCliente.Contains("G.\"current\"")&&!camposCliente.Contains("agentKey")&&!camposCliente.Contains("rowNumber"),"Buscar usa campos de negocio y excluye claves internas.");
+        var paginaVacia=new DataTable();
+        var conteoPagina=new DataTable();conteoPagina.Columns.Add("total",typeof(int));conteoPagina.Rows.Add(2);
+        var paginaFinal=new DataTable();paginaFinal.Columns.Add("code");paginaFinal.Columns.Add("total",typeof(int));paginaFinal.Rows.Add("P1",2);
+        HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
+        HanaHelper.Resultados.Enqueue(catalogo);
+        HanaHelper.Resultados.Enqueue(paginaVacia);
+        HanaHelper.Resultados.Enqueue(conteoPagina);
+        HanaHelper.Resultados.Enqueue(paginaFinal);
+        var recuperado=(System.Web.Mvc.JsonResult)crear().AnalyticsDetalle("producto-agente","BOLIK",desdeAvance,hastaAvance,"GTQ","BOLIK|2",cliente:"C1",codigo:"P1",buscar:"UN",pagina:9,tamano:1,familias:"105");
+        Check(Convert.ToInt32(recuperado.Data.GetType().GetProperty("pagina").GetValue(recuperado.Data,null))==2&&Convert.ToInt32(recuperado.Data.GetType().GetProperty("total").GetValue(recuperado.Data,null))==2,"Una página fuera de rango recupera la última página válida.");
+        Check(HanaHelper.Consultas.Count==4&&HanaHelper.Consultas[2].EndsWith("SELECT COUNT(*) AS \"total\" FROM R"),"Solo páginas vacías posteriores a la primera requieren conteo de recuperación.");
+        Check(HanaHelper.Parametros.Skip(1).All(ps=>ps.Any(p=>p.ParameterName=="clientCode"&&Convert.ToString(p.Value)=="%C1%")&&ps.Any(p=>p.ParameterName=="familia"&&Convert.ToInt32(p.Value)==105)&&ps.Any(p=>p.ParameterName=="search"&&Convert.ToString(p.Value)=="%UN%")),"Conteo y recuperación mantienen cliente, familia, búsqueda y alcance.");
+        var sinFilas=new DataTable();sinFilas.Columns.Add("total",typeof(int));sinFilas.Rows.Add(0);
+        HanaHelper.Consultas.Clear();HanaHelper.Resultados.Enqueue(paginaVacia);HanaHelper.Resultados.Enqueue(sinFilas);
+        var sinPagina=(System.Web.Mvc.JsonResult)crear().AnalyticsDetalle("productos","BOLIK",desdeAvance,hastaAvance,"GTQ",pagina:20);
+        Check(Convert.ToInt32(sinPagina.Data.GetType().GetProperty("pagina").GetValue(sinPagina.Data,null))==1&&Convert.ToInt32(sinPagina.Data.GetType().GetProperty("total").GetValue(sinPagina.Data,null))==0&&HanaHelper.Consultas.Count==2,"Un conjunto eliminado vuelve a página uno sin repetir consultas.");
+        HanaHelper.Consultas.Clear();
+        HanaHelper.Resultados.Enqueue(paginaVacia);HanaHelper.Resultados.Enqueue(conteoPagina);HanaHelper.Resultados.Enqueue(paginaVacia);HanaHelper.Resultados.Enqueue(paginaFinal);
+        var cambiado=(System.Web.Mvc.JsonResult)crear().AnalyticsDetalle("productos","BOLIK",desdeAvance,hastaAvance,"GTQ",pagina:20,tamano:1);
+        Check(Convert.ToInt32(cambiado.Data.GetType().GetProperty("pagina").GetValue(cambiado.Data,null))==1&&HanaHelper.Consultas.Count==4,"Una segunda reducción concurrente recupera la primera página con un reintento acotado.");
+        HanaHelper.Resultados.Enqueue(mixtoExcel);
+        var contextoExcel=controller.AnalyticsExcel("clientes","BOLIK",desdeAvance,hastaAvance,"GTQ",buscar:"UNIDADES MIXTAS",codigo:"C1") as System.Web.Mvc.FileContentResult;
+        using(var libroBusqueda=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(contextoExcel.FileContents))){
+            string contexto=Convert.ToString(libroBusqueda.Workbook.Worksheets["clientes"].Cells[4,1].Value);
+            Check(contexto.Contains("Búsqueda: UNIDADES MIXTAS")&&contexto.Contains("Código de cliente: C1"),"Excel identifica los filtros de búsqueda y código de la vista.");
+        }
+        Check(camposCliente.Contains("G.\"code\"),'')) LIKE B.\"Termino\"")&&camposCliente.Contains("G.\"current\"),'')) LIKE B.\"Numero\""),"Los códigos conservan texto literal y los importes usan su patrón numérico.");
         Console.WriteLine("OK: " + _passed + " verificaciones de filtros, privacidad, detalle, avances y Analytics.");
         return 0;
     }

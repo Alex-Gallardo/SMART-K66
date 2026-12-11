@@ -342,6 +342,62 @@ public static class GerenciaComercialTests
         CustomHelper.UsuarioId=3;var otro=crear();HanaHelper.Consultas.Clear();otro.AnalyticsFamilias("BOLIK");
         Check(otro.Response.StatusCode==403 && HanaHelper.Consultas.Count==0,"También el catálogo de familias verifica la empresa del usuario.");
         CustomHelper.UsuarioId=1;
+        // Fixtures SQL reales del DAL: el motor de pruebas ejecuta las consultas, no una copia de sus agregaciones.
+        string sqlFixturePath=Environment.GetEnvironmentVariable("GC_ANALYTICS_SQL_FIXTURES");
+        if(!string.IsNullOrEmpty(sqlFixturePath)){
+            int anio=DateTime.Today.Year;
+            var escenarioDal=new GerenciaComercialDA(new[]{
+                new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="2-Ana"},
+                new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="7-Ana"},
+                new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705003L,Codigo="2-Ana"}
+            });
+            var consultas=new List<object>();
+            Action<string,string,string,string,string,string,string,int,int,IList<int>> capturar=(nombre,vista,empresa,clienteTerm,agenteTerm,codigoTerm,productoTerm,pagina,tamano,familiasTerm)=>{
+                HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
+                var filtroEscenario=new GerenciaComercialDA.Filtro{Empresa=empresa,Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31),Moneda=nombre=="producto-usd"?"USD":"GTQ",Pagina=pagina,Tamano=tamano,Buscar=""};
+                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,false,familiasTerm);
+                consultas.Add(new{nombre,sql=HanaHelper.Consultas[0],parametros=HanaHelper.Parametros[0].Select(p=>p.Value is DateTime?(object)((DateTime)p.Value).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):p.Value).ToArray()});
+            };
+            capturar("clientes","clientes","","","","","",1,100,null);
+            capturar("clientes-agente","clientes","BOLIK","","BOLIK|2","","",1,100,null);
+            capturar("productos-codigo","productos","BOLIK","C1","","","",1,100,null);
+            capturar("productos-nombre","productos","BOLIK","  cliente alfa  ","","","",1,100,null);
+            capturar("productos-sin-cliente","productos","BOLIK","","","","",1,100,null);
+            capturar("producto-agente","producto-agente","BOLIK","C1","","","",1,100,null);
+            capturar("combinados","producto-agente","BOLIK","cliente alfa","BOLIK|2","P1","producto uno",1,100,null);
+            capturar("familias","producto-agente","BOLIK","C1","","","",1,100,new[]{105});
+            capturar("literal","productos","BOLIK","%_\\","","","",1,100,null);
+            capturar("apostrofe","productos","BOLIK","O'HARA","","","",1,100,null);
+            capturar("sin-resultados","productos","BOLIK","NO EXISTE","","","",1,100,null);
+            capturar("pagina-1","productos","BOLIK","C1","","","",1,1,null);
+            capturar("pagina-2","productos","BOLIK","C1","","","",2,1,null);
+            capturar("producto-usd","productos","BOLIK","C1","","","",1,100,null);
+            capturar("productos-todas","productos","","C1","","","",1,100,null);
+            capturar("productos-blanco","productos","BOLIK","   ","","","",1,100,null);
+            var serializador=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=8*1024*1024};
+            System.IO.File.WriteAllText(sqlFixturePath,serializador.Serialize(new{anio,consultas}),System.Text.Encoding.UTF8);
+        }
+        HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
+        var clienteTermino="  O'Hara%_\\  ";
+        DatosPrueba().Analytics(bolikFiltro,"productos",cliente:clienteTermino);
+        Check(HanaHelper.Consultas[0].Contains("VC AS (SELECT * FROM V WHERE UPPER(COALESCE(\"clientCode\",'')) LIKE ?") && HanaHelper.Consultas[0].Contains("FROM VC GROUP BY"),"Productos filtra código/nombre de cliente antes de agrupar.");
+        Check(!HanaHelper.Consultas[0].Contains("O'Hara") && ParametrosComerciales(0).Count(p=>Convert.ToString(p.Value)=="%O'HARA\\%\\_\\\\%")==2,"Cliente normalizado y caracteres especiales parametrizados como texto literal.");
+        Check(HanaHelper.Consultas[0].Contains("FROM V GROUP BY \"company\"") && HanaHelper.Consultas[0].Contains("100*\"current\"/\"baseCurrent\""),"La participación conserva la base autorizada de empresa antes del filtro de cliente.");
+        Check(System.Text.RegularExpressions.Regex.Matches(HanaHelper.Consultas[0],@"\?").Count==HanaHelper.Parametros[0].Length,"Cliente conserva las posiciones ODBC y no duplica parámetros.");
+        HanaHelper.Consultas.Clear();DatosPrueba().Analytics(bolikFiltro,"clientes");
+        Check(HanaHelper.Consultas[0].Contains("GROUP BY \"company\",\"clientCode\"), G AS") && HanaHelper.Consultas[0].Contains("COUNT(DISTINCT \"agentKey\")=1"),"Una fila por cliente y empresa; varios agentes se detectan por su identidad.");
+        Check(HanaHelper.Consultas[0].Contains("'UNIDADES MIXTAS'") && HanaHelper.Consultas[0].Contains("THEN SUM(\"qtyCurrent\") ELSE NULL END"),"Las unidades mixtas no producen cantidades combinadas.");
+        var mixtoExcel=new DataTable();
+        mixtoExcel.Columns.Add("company");mixtoExcel.Columns.Add("code");mixtoExcel.Columns.Add("unit");mixtoExcel.Columns.Add("qtyCurrent",typeof(decimal));mixtoExcel.Columns.Add("current",typeof(decimal));mixtoExcel.Columns.Add("total",typeof(int));
+        mixtoExcel.Rows.Add("BOLIK","C1","UNIDADES MIXTAS",DBNull.Value,160m,1);
+        HanaHelper.Resultados.Enqueue(mixtoExcel);
+        var excelCliente=controller.AnalyticsExcel("clientes","BOLIK",desdeAvance,hastaAvance,"GTQ",cliente:"alfa") as System.Web.Mvc.FileContentResult;
+        Check(excelCliente!=null,"Clientes consolidados genera un Excel.");
+        using(var libroCliente=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(excelCliente.FileContents))){
+            var hoja=libroCliente.Workbook.Worksheets["clientes"];
+            Check(Convert.ToString(hoja.Cells[4,1].Value)=="Cliente: alfa","Excel identifica el filtro de cliente.");
+            Check(hoja.Cells[6,4].Value==null && Convert.ToDouble(hoja.Cells[6,5].Value)==160d,"Excel conserva cantidad no aplicable vacía y venta numérica consolidada.");
+        }
         Console.WriteLine("OK: " + _passed + " verificaciones de filtros, privacidad, detalle, avances y Analytics.");
         return 0;
     }

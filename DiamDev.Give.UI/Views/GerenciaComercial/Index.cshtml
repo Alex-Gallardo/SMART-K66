@@ -28,7 +28,7 @@
           <button class="gca-btn gca-btn-primary" id="applyBtn" type="button"><i class="icon-filter" aria-hidden="true"></i> Aplicar filtros</button>
         </div>
         <div class="gca-filter-bottom"><span id="periodLabel" role="status" aria-live="polite">Preparando comparación…</span><div class="gca-filter-tools">
-          <details class="gca-criteria"><summary>Criterios de consulta</summary><div><label class="gca-field">Cobertura<select id="coverage"><option value="false">Completa</option><option value="true">Exclusiones Analytics</option></select></label><p>Ventas netas de artículos sin impuesto. Resumen: ventas LOCAL en GTQ; las demás vistas conservan su criterio de moneda documental. La cobertura Analytics excluye CL0149, OTROS y EMPLEADOS.</p></div></details>
+          <details class="gca-criteria"><summary>Criterios de consulta</summary><div><label class="gca-field" id="coverageField" hidden>Cobertura<select id="coverage"><option value="false">Completa</option><option value="true">Exclusiones Analytics</option></select></label><p id="summaryCriteria">Ventas LOCAL en GTQ sin IVA. Se excluyen el cliente CL0149 y los agentes OTROS y EMPLEADOS. Incluye únicamente sus agentes vinculados.</p><p id="detailCriteria" hidden>Ventas netas de artículos sin impuesto, por moneda documental. La cobertura Analytics excluye CL0149, OTROS y EMPLEADOS.</p></div></details>
           <button id="printBtn" class="gca-btn gca-btn-outline" type="button"><i class="icon-print" aria-hidden="true"></i> PDF / Imprimir</button>
         </div></div>
       </section>
@@ -218,4 +218,4 @@
   </div>
 
 </div>
-@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=7")"></script> }
+@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=8")"></script> }

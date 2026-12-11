@@ -85,8 +85,10 @@ $smoke = @'
  }
  check(document.querySelector('#trendChart svg'),'Gráfica inicial');
  check(document.querySelector('#pageSubtitle').textContent.includes('LOCAL · GTQ sin IVA'),'Resumen identifica su criterio comercial');
+ check(document.querySelector('#coverageField').hidden&&!document.querySelector('#summaryCriteria').hidden,'Resumen muestra criterios fijos y no ofrece cobertura incompatible');
+ check(window.calls.filter(u=>u.pathname.includes('Panel')).every(u=>u.searchParams.get('origen')==='true'),'El panel solicita siempre los criterios de referencia');
  check(document.querySelector('#kpis .gca-kpi-amount').textContent==='190,000,000.25','KPI suma el conjunto completo de Resumen');
- document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('LOCAL sin IVA'),'Impresión de Resumen identifica LOCAL sin IVA');
+ document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('LOCAL sin IVA')&&document.querySelector('#printContext').textContent.includes('Cobertura Analytics'),'Impresión de Resumen identifica LOCAL sin IVA y sus exclusiones');
  check(getComputedStyle(document.querySelector('.gca')).color==='rgb(15, 23, 42)','Texto del tema claro');
  check(getComputedStyle(document.querySelector('.gca-kpi')).backgroundColor==='rgb(255, 255, 255)','KPI blanco');
  check(!document.querySelector('.gca .main-content,.gca .sidebar,.gca .app-shell,.gca .btn,.gca .panel,.gca .search-box'),'Clases sin colisión con el layout');
@@ -108,7 +110,16 @@ $smoke = @'
  document.querySelector('[data-view="dashboard"]').focus();check(document.activeElement.dataset.view==='dashboard','Navegación por teclado');
  check(document.querySelector('#kpis').textContent.includes('11'),'Conteos completos del servidor');
  const nav=v=>{document.querySelector('[data-view="'+v+'"]').click();geometry();};
- nav('clientes');await wait();document.querySelector('#detailFilters').open=true;geometry();check(document.querySelector('#filterProduct').closest('label').hidden,'Filtros no aplicables ocultos');document.querySelector('#detailFilters').open=false;
+ nav('clientes');await wait();
+ check(!document.querySelector('#coverageField').hidden&&document.querySelector('#summaryCriteria').hidden&&!document.querySelector('#detailCriteria').hidden,'El detalle conserva su selector de cobertura');
+ const coverage=document.querySelector('#coverage');coverage.value='true';coverage.dispatchEvent(new Event('change'));await wait();
+ check(window.calls.filter(u=>u.pathname.includes('Detalle')).at(-1).searchParams.get('origen')==='true','El detalle conserva la cobertura Analytics');
+ nav('dashboard');await wait();check(document.querySelector('#coverageField').hidden,'Resumen conserva criterios fijos al regresar');
+ nav('clientes');await wait();check(coverage.value==='true','Navegar no cambia la cobertura elegida del detalle');
+ coverage.value='false';coverage.dispatchEvent(new Event('change'));await wait();
+ check(window.calls.filter(u=>u.pathname.includes('Detalle')).at(-1).searchParams.get('origen')==='false','El detalle conserva también cobertura completa');
+ check(window.calls.filter(u=>u.pathname.includes('Panel')).every(u=>u.searchParams.get('origen')==='true'),'Cambiar cobertura del detalle no cambia los criterios del panel');
+ document.querySelector('#detailFilters').open=true;geometry();check(document.querySelector('#filterProduct').closest('label').hidden,'Filtros no aplicables ocultos');document.querySelector('#detailFilters').open=false;
  check(document.querySelector('#detailTable').textContent.includes('Producto <seguro>'),'Texto seguro en tabla');
  check(!document.querySelector('#detailTable seguro'),'No se inyecta HTML de SAP');
  const mixed=document.querySelector('#detailTable tbody tr');

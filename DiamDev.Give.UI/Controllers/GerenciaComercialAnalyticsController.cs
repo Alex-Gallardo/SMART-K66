@@ -77,9 +77,9 @@ namespace DiamDev.Give.UI.Controllers
             Response.Cache.SetNoStore();
             try {
                 var f = AnalyticsFiltro(empresa, desde, hasta, "GTQ", 1, MaximoExportacion);
-                var agentes = _datos.Analytics(f,"agentes",origen:origen,soloLocal:true);
+                var agentes = _datos.Analytics(f,"agentes",origen:true,soloLocal:true);
                 if (agentes.Rows.Count > 0 && Convert.ToInt32(agentes.Rows[0]["total"]) > MaximoExportacion) throw new ArgumentException("Más de 10,000 agentes con movimientos. Seleccione una empresa.");
-                return JsonGrande(new { general=Filas(_datos.Analytics(f,"general",origen:origen,soloLocal:true)), tendencia=Filas(_datos.Analytics(f,"tendencia",origen:origen,soloLocal:true)), agentes=Filas(agentes), productos=Filas(_datos.Analytics(new GerenciaComercialDA.Filtro { Empresa=f.Empresa,Desde=f.Desde,Hasta=f.Hasta,Moneda=f.Moneda,Pagina=1,Tamano=5 },"productos",origen:origen,soloLocal:true)), conteos=Filas(_datos.Analytics(f,"conteos",origen:origen,soloLocal:true)), actualizado=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") });
+                return JsonGrande(new { general=Filas(_datos.Analytics(f,"general",origen:true,soloLocal:true)), tendencia=Filas(_datos.Analytics(f,"tendencia",origen:true,soloLocal:true)), agentes=Filas(agentes), productos=Filas(_datos.Analytics(new GerenciaComercialDA.Filtro { Empresa=f.Empresa,Desde=f.Desde,Hasta=f.Hasta,Moneda=f.Moneda,Pagina=1,Tamano=5 },"productos",origen:true,soloLocal:true)), conteos=Filas(_datos.Analytics(f,"conteos",origen:true,soloLocal:true)), actualizado=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") });
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
@@ -135,6 +135,7 @@ namespace DiamDev.Give.UI.Controllers
                 var vistas = vista=="dashboard" ? new[] {"general","agentes","clientes","productos","producto-agente"} : vista=="perfil-agente" ? new[] {"agentes","clientes","producto-agente"} : new[] {vista};
                 if (vistas.Any(v=>!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(v))) throw new ArgumentException("Vista inválida.");
                 var soloLocal = vista == "dashboard";
+                if (soloLocal) origen = true;
                 var f=AnalyticsFiltro(empresa,desde,hasta,soloLocal ? "GTQ" : moneda,1,MaximoExportacion,buscar);
                 _datos.ValidarAgente(f.Empresa,agente,true);
                 if (!string.IsNullOrWhiteSpace(familias) && vista != "perfil-agente" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al perfil o a su detalle de productos.");

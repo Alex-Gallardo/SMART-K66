@@ -52,6 +52,8 @@ window.fetch=async function(address){
      const c2=term==='C2',empty=term==='NO EXISTE';
      data=term?{rows:empty?[]:[{...product,code:c2?'P2':'P1',current:c2?50:120,qtyCurrent:c2?5:12}],total:empty?0:31}:{rows:[product],total:51};
    }
+   if(u.searchParams.get('buscar')==='UNIDADES MIXTAS')data={rows:data.rows.filter(r=>r.unit==='UNIDADES MIXTAS'),total:1,pagina:1};
+   if(window.shrinkPage&&Number(u.searchParams.get('pagina'))>1){window.shrinkPage=false;data={rows:[product],total:1,pagina:1};}
    if(window.holdDetail){window.holdDetail=false;await new Promise(resolve=>window.releaseDetail=resolve);}
  }
  else data={rows:[product],total:51};
@@ -175,6 +177,23 @@ $smoke = @'
  window.failNext=true;currency.value='GTQ';currency.dispatchEvent(new Event('change'));await wait();check(document.querySelector('#exportBtn').disabled,'Exportación deshabilitada si falla la consulta');check(document.querySelector('#periodLabel').textContent==='Datos no disponibles','Error persistente visible');
  currency.value='USD';currency.dispatchEvent(new Event('change'));await wait();
  check(document.querySelector('#message').hidden,'Aviso anterior se limpia al recuperar datos');
+ nav('clientes');await wait();
+ check(document.querySelector('#detailFilters').open,'Clientes abre los filtros aplicables');
+ check(document.querySelector('#filterCodeLabel').textContent==='Código de cliente','Código tiene etiqueta contextual');
+ const broadSearch=document.querySelector('#searchInput');broadSearch.value='UNIDADES MIXTAS';broadSearch.dispatchEvent(new Event('input'));await wait();
+ check(window.calls.at(-1).searchParams.get('buscar')==='UNIDADES MIXTAS'&&document.querySelector('#rowCount').textContent==='1 registros','Búsqueda de columnas viaja al servidor');
+ document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('Búsqueda: UNIDADES MIXTAS'),'Impresión identifica la búsqueda');
+ const clientCode=document.querySelector('#filterCode');clientCode.value='C1';clientCode.dispatchEvent(new Event('input'));await wait();
+ check(window.calls.at(-1).searchParams.get('codigo')==='C1'&&window.calls.at(-1).searchParams.get('buscar')==='UNIDADES MIXTAS','Código y búsqueda se combinan');
+ document.querySelector('#clearFilters').click();await wait();check(window.calls.at(-1).searchParams.get('buscar')===''&&window.calls.at(-1).searchParams.get('codigo')==='','Limpiar elimina todos los criterios');
+ nav('productos');await wait();
+ check(document.querySelector('#detailFilters').open&&document.querySelector('#filterCodeLabel').textContent==='Código de producto','Productos conserva filtros abiertos y etiqueta propia');
+ window.shrinkPage=true;document.querySelector('#nextPage').click();await wait();
+ check(document.querySelector('#pageIndicator').textContent==='Página 1 de 1'&&document.querySelector('#tableInfo').textContent==='Mostrando 1–1 de 1','Paginador adopta la página corregida por servidor');
+ nav('producto-agente');await wait();document.querySelector('#filterAgent').value='FAES|1';document.querySelector('#filterAgent').dispatchEvent(new Event('change'));await wait();
+ document.querySelector('[data-company="BOLIK"]').click();await wait();
+ check(window.calls.at(-1).searchParams.get('empresa')==='BOLIK'&&window.calls.at(-1).searchParams.get('agente')===''&&document.querySelector('#filterAgent').value==='','Cambio de empresa limpia agente no aplicable');
+ document.querySelector('[data-company="all"]').click();await wait();
  nav('dashboard');await wait();const dashboardBefore=document.querySelector('#kpis').textContent;
  nav('productos');await wait();
  const clientFilter=document.querySelector('#filterClient');

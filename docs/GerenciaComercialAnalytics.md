@@ -45,6 +45,16 @@ Clientes muestra una fila por empresa y código SAP. Los importes anterior y act
 
 Excel vuelve a consultar SAP con los mismos filtros, identifica el cliente en el encabezado y deja vacías las cantidades no aplicables. La impresión también identifica el filtro. Se conserva Usuario_Empresa y el permiso Control.GerenciaComercial.Ver.
 
+## Búsqueda y filtros por vista
+
+La búsqueda general se ejecuta en servidor sobre los campos de negocio aplicables de cada vista: empresa, códigos, nombres, agentes, unidades, tipo, importes y métricas visibles. Se excluyen claves internas y metadatos de paginación. Los criterios son texto parcial sin distinguir mayúsculas; %, _ y barra invertida se buscan literalmente. Los importes se introducen sin moneda ni separador de miles (por ejemplo, 1250.50); los ceros decimales finales se normalizan únicamente al buscar campos numéricos. Los códigos y nombres conservan el texto literal. Las búsquedas de etiquetas como VARIOS AGENTES y UNIDADES MIXTAS están disponibles en Clientes.
+
+Clientes, Productos y Producto–Agente abren los filtros avanzados inicialmente con el componente desplegable existente. El campo Código indica cliente o producto según la vista. Los controles no aplicables se limpian y, al cambiar empresa, se elimina un agente seleccionado que no corresponda a ella. El selector sigue identificando agentes por empresa y código SAP y conserva los autorizados sin movimientos.
+
+Si una página posterior a la primera queda vacía porque disminuyen los resultados, el servidor cuenta con los mismos filtros y recupera la última página válida. Si el conjunto cambia otra vez, permite una recuperación adicional a la primera página. La respuesta comunica la página efectiva y el navegador actualiza el paginador; un conjunto vacío se muestra en la página uno. Las búsquedas y los filtros nuevos mantienen el alcance de Usuario_Empresa.
+
+Excel consulta los mismos criterios y orden que la tabla. Excel e impresión identifican los filtros activos de agente, cliente, código, producto y búsqueda cuando correspondan. Los porcentajes conservan la base autorizada previa al filtro de detalle.
+
 ## Familias PT de BOLIK
 
 Se adapta el filtro de familias de `K66-Analytics-Agentes-03` únicamente al Perfil de agente cuando se selecciona BOLIK. El catálogo proviene de OITB: nombres que empiezan por PT, con al menos un artículo en OITM. No se filtra por prefijo del código de producto. Se usa el schema configurado en HanaSchema.BOLIK y la clasificación actual del artículo, incluso para las ventas históricas.
@@ -66,7 +76,7 @@ Todos los endpoints heredan Control.GerenciaComercial.Ver y Authorize del contro
 Las consultas de datos son SELECT, con schemas HanaSchema.* existentes y parámetros ODBC. SQL POS se mantiene disponible en Consultas operativas y no se suma a SAP. Se eliminaron los datasets ilustrativos del frontend; un fallo de fuente se informa y deshabilita exportación.
 
 ## Verificación
-El verificador analytics-sql.test.js ejecuta 16 consultas emitidas por el DAL compilado sobre datos sintéticos en SQLite. Adapta únicamente las funciones de fecha/formato y CAST de fecha de HANA; comprueba agrupaciones, créditos, alcance, monedas, unidades mixtas, porcentajes, caracteres especiales, familias y paginación. Usa node:sqlite integrado en Node (probado con v22.22.0), sin dependencias adicionales de producción. Esta prueba no sustituye la validación del SQL en SAP HANA real.
+El verificador analytics-sql.test.js ejecuta 30 consultas emitidas por el DAL compilado sobre datos sintéticos en SQLite. Adapta únicamente las funciones de fecha/formato y CAST de fecha de HANA; comprueba agrupaciones, créditos, alcance, monedas, unidades mixtas, porcentajes, caracteres especiales, familias, búsquedas por campos de negocio, importes con ceros decimales, conteos y paginación. Usa node:sqlite integrado en Node (probado con v22.22.0), sin dependencias adicionales de producción. Esta prueba no sustituye la validación del SQL en SAP HANA real.
 
 Las pruebas de alcance cubren uno y varios agentes, códigos iguales entre empresas, deduplicación, nombres sin prefijo y ambiguos, ausencia de vínculos, consultas manipuladas a los endpoints y parámetros de SAP/POS. Las pruebas de interfaz verifican que las fuentes esperen a la validación, los selectores se limiten a las asignaciones y el perfil individual se seleccione automáticamente. Edge añade escenarios de un agente, sin asignaciones y error de validación, además de los seis casos visuales existentes.
 

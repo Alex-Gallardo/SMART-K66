@@ -148,7 +148,7 @@ namespace DiamDev.Give.UI.Controllers
                         var columnas=tabla.Columns.Cast<DataColumn>().Where(c=>!new[] {"rowNumber","total"}.Contains(c.ColumnName)).ToList();
                         hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+f.Moneda+(soloLocal ? " · LOCAL sin IVA" : "");
                         hoja.Cells[2,1].Value=(empresa??"Todas")+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
-                        hoja.Cells[3,1].Value=(soloLocal ? "Ventas LOCAL sin IVA; importes locales SAP en GTQ. " : "Neto de líneas; moneda documental. ")+"Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
+                        hoja.Cells[3,1].Value=(soloLocal ? "Ventas LOCAL sin IVA; importes locales SAP en GTQ. " : "Neto de líneas; moneda documental. ")+(soloLocal && dimension=="productos" ? "Un registro por empresa y producto. Unidades mixtas sin cantidad agregada. " : "Cantidades separadas por unidad. ")+"Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
                         string contexto = vista == "perfil-agente" || seleccion != null ? "Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion) : "";
                         if (!string.IsNullOrWhiteSpace(cliente)) contexto += (contexto.Length > 0 ? " · " : "") + "Cliente: " + cliente.Trim();
                         if (!string.IsNullOrWhiteSpace(agente) && vista != "perfil-agente" && seleccion == null) contexto += (contexto.Length > 0 ? " · " : "") + "Agente: " + agente;

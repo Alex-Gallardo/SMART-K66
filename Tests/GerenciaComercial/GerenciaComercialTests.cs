@@ -257,10 +257,18 @@ public static class GerenciaComercialTests
         Check(HanaHelper.Consultas.All(sql=>sql.Contains("H.\"CardCode\"<>'CL0149'") && sql.Contains("AND S.\"SlpName\" NOT IN ('OTROS','EMPLEADOS')")),"Resumen mantiene las exclusiones originales aunque la solicitud indique cobertura completa.");
         Check(HanaHelper.Consultas.All(sql=>!sql.Contains("COALESCE(L.\"ItemCode\",'')<>''") && new[]{"SBOBOLIK","SBOESCOCESA","SBO_GRACO"}.All(schema=>!sql.Contains("LEFT JOIN \""+schema+"\".\"OSLP\""))),"Los cinco bloques conservan las líneas originales y requieren coincidencia OSLP.");
         HanaHelper.Consultas.Clear(); HanaHelper.Parametros.Clear();
-        for(int i=0;i<5;i++) HanaHelper.Resultados.Enqueue(datosExcel);
+        var productoResumen = datosExcel.Clone();
+        productoResumen.Columns.Add("code",typeof(string));
+        productoResumen.Columns.Add("unit",typeof(string));
+        productoResumen.Columns.Add("qtyCurrent",typeof(decimal));
+        productoResumen.Rows.Add("BOLIK",160m,1,"P3","UNIDADES MIXTAS",DBNull.Value);
+        for(int i=0;i<5;i++) HanaHelper.Resultados.Enqueue(i==3 ? productoResumen : datosExcel);
         var resumenExcel=controller.AnalyticsExcel("dashboard","all",desdeAvance,hastaAvance,"USD") as System.Web.Mvc.FileContentResult;
         Check(resumenExcel!=null && HanaHelper.Consultas.Count==5 && HanaHelper.Consultas.All(sql=>sql.Contains("AND H.\"CardCode\" LIKE 'CL%'") && !sql.Contains("H.\"DocCur\"")),"Excel de Resumen aplica el mismo criterio LOCAL a todas sus hojas.");
+        Check(HanaHelper.Consultas[3].Contains("GROUP BY \"company\",\"code\"") && HanaHelper.Consultas[3].Contains("COUNT(DISTINCT \"unit\")=1 THEN SUM(\"qtyCurrent\") ELSE NULL"),"El Excel consolida el importe por producto antes de exportar y separa el caso de unidades mixtas.");
         using(var libro=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(resumenExcel.FileContents))) {
+            var productosResumen = libro.Workbook.Worksheets["productos"];
+            Check(Convert.ToDouble(productosResumen.Cells[6,2].Value)==160d && Convert.ToString(productosResumen.Cells[6,4].Value)=="UNIDADES MIXTAS" && productosResumen.Cells[6,5].Value==null,"Excel muestra el importe consolidado sin sumar cantidades de unidades distintas.");
             Check(libro.Workbook.Worksheets.Count==5 && libro.Workbook.Worksheets.All(hoja=>Convert.ToString(hoja.Cells[1,1].Value).Contains("GTQ · LOCAL sin IVA") && Convert.ToString(hoja.Cells[3,1].Value).Contains("importes locales SAP en GTQ") && Convert.ToString(hoja.Cells[3,1].Value).Contains("Cobertura: Exclusiones Analytics")),"Excel identifica correctamente LOCAL y GTQ, aunque el enlace indique USD.");
         }
         try { DatosPrueba().Analytics(analyticsFiltro,"general",soloLocal:true); throw new Exception("Resumen LOCAL permitió otra moneda."); }

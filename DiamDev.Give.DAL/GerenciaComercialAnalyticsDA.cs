@@ -53,6 +53,19 @@ namespace DiamDev.Give.DAL
             return "(" + string.Join(" OR ", campos.Select(c => "UPPER(COALESCE(TO_NVARCHAR(G.\"" + c + "\"),'')) LIKE B.\"" + (numericos.Contains(c) ? "Numero" : "Termino") + "\" ESCAPE '\\'")) + ")";
         }
 
+        private static string AnalyticsConteos(bool soloLocal)
+        {
+            const string agrupar = " FROM V GROUP BY \"company\"";
+            if (soloLocal)
+                // Como el Resumen original, un grupo por código en cualquiera de los dos períodos.
+                // COUNT DISTINCT omite NULL, pero GROUP BY conserva su grupo cuando existe.
+                return "SELECT \"company\", COUNT(DISTINCT \"clientCode\")+MAX(CASE WHEN \"clientCode\" IS NULL THEN 1 ELSE 0 END) AS \"clients\"," +
+                    "COUNT(DISTINCT \"code\")+MAX(CASE WHEN \"code\" IS NULL THEN 1 ELSE 0 END) AS \"products\"" + agrupar;
+
+            return "SELECT \"company\",COUNT(DISTINCT CASE WHEN \"current\"<>0 THEN \"clientCode\" END) AS \"clients\"," +
+                "COUNT(DISTINCT CASE WHEN \"current\"<>0 THEN \"code\" END) AS \"products\"" + agrupar;
+        }
+
         public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, bool origen = false, IList<int> familias = null, bool soloTotal = false, bool soloLocal = false)
         {
             ValidarAgente(f.Empresa,agente,true);
@@ -81,22 +94,25 @@ namespace DiamDev.Give.DAL
             // V conserva el total autorizado. VC restringe el cliente antes de agrupar productos.
             if (filtrarCliente)
                 cte += ", VC AS (SELECT * FROM V WHERE UPPER(COALESCE(\"clientCode\",'')) LIKE ? ESCAPE '\\' OR UPPER(COALESCE(\"clientName\",'')) LIKE ? ESCAPE '\\'), BaseCliente AS (SELECT \"company\" AS \"baseCompany\", SUM(\"current\") AS \"baseCurrent\" FROM V GROUP BY \"company\")";
+            bool productoResumen = soloLocal && vista == "productos";
             string dims;
             switch (vista) {
                 case "general": dims = "\"company\",\"type\""; break;
                 case "agentes": dims = "\"company\",\"agentKey\",\"agentCode\",\"agent\""; break;
                 case "clientes-ranking": dims = "\"company\",\"clientCode\",\"agentKey\",\"agent\""; break;
                 case "clientes": dims = "\"company\",\"clientCode\""; break;
-                case "productos": dims = "\"company\",\"code\",\"name\",\"unit\""; break;
+                case "productos": dims = productoResumen ? "\"company\",\"code\"" : "\"company\",\"code\",\"name\",\"unit\""; break;
                 case "producto-agente": dims = "\"company\",\"code\",\"name\",\"agentKey\",\"agent\",\"unit\""; break;
                 case "tendencia": dims = "\"company\",\"monthKey\",\"month\""; break;
                 default: dims = "\"company\""; break;
             }
             string select = vista == "clientes-ranking" ? "\"company\",\"clientCode\" AS \"code\",MAX(\"clientName\") AS \"name\",\"agentKey\",\"agent\"" : vista == "clientes" ? "\"company\",\"clientCode\" AS \"code\",MAX(\"clientName\") AS \"name\",CASE WHEN COUNT(DISTINCT \"agentKey\")=1 THEN MAX(\"agentKey\") ELSE NULL END AS \"agentKey\",CASE WHEN COUNT(DISTINCT \"agentKey\")=1 THEN MAX(\"agent\") ELSE 'VARIOS AGENTES' END AS \"agent\",CASE WHEN COUNT(DISTINCT \"unit\")=1 THEN MAX(\"unit\") ELSE 'UNIDADES MIXTAS' END AS \"unit\"" : dims;
-            string cantidades = vista == "clientes"
+            if (productoResumen)
+                select = dims + ", MAX(\"name\") AS \"name\", CASE WHEN COUNT(DISTINCT \"unit\")=1 THEN MAX(\"unit\") ELSE 'UNIDADES MIXTAS' END AS \"unit\"";
+            string cantidades = vista == "clientes" || productoResumen
                 ? "CASE WHEN COUNT(DISTINCT \"unit\")=1 THEN SUM(\"qtyCurrent\") ELSE NULL END AS \"qtyCurrent\", CASE WHEN COUNT(DISTINCT \"unit\")=1 THEN SUM(\"qtyPrevious\") ELSE NULL END AS \"qtyPrevious\""
                 : "SUM(\"qtyCurrent\") AS \"qtyCurrent\", SUM(\"qtyPrevious\") AS \"qtyPrevious\"";
-            string agregado = vista == "conteos" ? "SELECT \"company\",COUNT(DISTINCT CASE WHEN \"current\"<>0 THEN \"clientCode\" END) AS \"clients\",COUNT(DISTINCT CASE WHEN \"current\"<>0 THEN \"code\" END) AS \"products\" FROM V GROUP BY \"company\"" :
+            string agregado = vista == "conteos" ? AnalyticsConteos(soloLocal) :
                 "SELECT " + select + ", SUM(\"current\") AS \"current\", SUM(\"previous\") AS \"previous\", " + cantidades + " FROM " + (filtrarCliente ? "VC" : "V") + " GROUP BY " + dims;
             var ps = new List<OdbcParameter> {
                 new OdbcParameter("from",OdbcType.Date){Value=f.Desde.Date}, new OdbcParameter("to",OdbcType.Date){Value=f.Hasta.Date},
@@ -125,9 +141,11 @@ namespace DiamDev.Give.DAL
             // Los identificadores de orden se limitan también a columnas presentes en cada dimensión.
             if (!new[] {"current","previous","qtyCurrent","qtyPrevious","diff","growth","participation","rank","indicator","company"}.Contains(orderColumn) && !select.Contains("\"" + orderColumn + "\"")) orderColumn = "current";
             string estable = vista=="general" ? "\"company\",\"type\"" : vista=="agentes" ? "\"company\",\"agentKey\"" : vista=="clientes-ranking" ? "\"company\",\"code\",\"agentKey\"" : vista=="clientes" ? "\"company\",\"code\"" : vista=="productos" ? "\"company\",\"code\",\"name\",\"unit\"" : vista=="producto-agente" ? "\"company\",\"code\",\"name\",\"agentKey\",\"unit\"" : "\"company\",\"monthKey\",\"month\"";
+            if (productoResumen) estable = dims;
+            string baseCrecimiento = soloLocal ? "\"previous\"" : "ABS(\"previous\")";
             string baseParticipacion = filtrarCliente ? "\"baseCurrent\"" : "SUM(\"current\") OVER(PARTITION BY \"company\")";
             string origenGrupo = filtrarCliente ? "G0 JOIN BaseCliente ON BaseCliente.\"baseCompany\"=G0.\"company\"" : "G0";
-            string sql = cte + ", G0 AS (" + agregado + "), G AS (SELECT G0.*, \"current\"-\"previous\" AS \"diff\", CASE WHEN \"previous\"=0 THEN NULL ELSE 100*(\"current\"-\"previous\")/ABS(\"previous\") END AS \"growth\", CASE WHEN " + baseParticipacion + "=0 THEN NULL ELSE 100*\"current\"/" + baseParticipacion + " END AS \"participation\", CASE WHEN \"current\">\"previous\" THEN 'SUBE' WHEN \"current\"<\"previous\" THEN 'BAJA' ELSE 'IGUAL' END AS \"indicator\", ROW_NUMBER() OVER(ORDER BY \"current\" DESC," + estable + ") AS \"rank\" FROM " + origenGrupo + "), R AS (SELECT G.*,COUNT(*) OVER() AS \"total\",ROW_NUMBER() OVER(ORDER BY G.\"" + orderColumn + "\" " + (descendente ? "DESC" : "ASC") + ",G.\"rank\") AS \"rowNumber\" FROM G CROSS JOIN Busqueda B WHERE " + AnalyticsBusqueda(vista) + " AND UPPER(COALESCE(" + campoNombre + ",'') || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'')) LIKE ? ESCAPE '\\')";
+            string sql = cte + ", G0 AS (" + agregado + "), G AS (SELECT G0.*, \"current\"-\"previous\" AS \"diff\", CASE WHEN \"previous\"=0 THEN NULL ELSE 100*(\"current\"-\"previous\")/" + baseCrecimiento + " END AS \"growth\", CASE WHEN " + baseParticipacion + "=0 THEN NULL ELSE 100*\"current\"/" + baseParticipacion + " END AS \"participation\", CASE WHEN \"current\">\"previous\" THEN 'SUBE' WHEN \"current\"<\"previous\" THEN 'BAJA' ELSE 'IGUAL' END AS \"indicator\", ROW_NUMBER() OVER(ORDER BY \"current\" DESC," + estable + ") AS \"rank\" FROM " + origenGrupo + "), R AS (SELECT G.*,COUNT(*) OVER() AS \"total\",ROW_NUMBER() OVER(ORDER BY G.\"" + orderColumn + "\" " + (descendente ? "DESC" : "ASC") + ",G.\"rank\") AS \"rowNumber\" FROM G CROSS JOIN Busqueda B WHERE " + AnalyticsBusqueda(vista) + " AND UPPER(COALESCE(" + campoNombre + ",'') || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'')) LIKE ? ESCAPE '\\')";
             if (soloTotal) {
                 return ConsultaHana(sql + " SELECT COUNT(*) AS \"total\" FROM R",ps.ToArray());
             }

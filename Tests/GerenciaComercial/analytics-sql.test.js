@@ -133,6 +133,6 @@ for(const dimension of ["tendencia","agentes","productos"]){
  close(result.reduce((n,r)=>n+r.current,0),expected);close(result.reduce((n,r)=>n+r.previous,0),expected/2);
 }
 const summaryCounts=rows("resumen-conteos");assert.equal(summaryCounts.length,3);
-assert.ok(summaryCounts.every(r=>r.clients===2&&r.products===2),"Conteos excluyen exportación, ajenos y cancelados, e incluyen locales en USD.");
+assert.ok(summaryCounts.every(r=>r.clients===3&&r.products===2),"Conteos incluyen clientes con importe cero en ambos períodos, excluyen exportación, ajenos y cancelados.");
 console.log("OK SQL: "+queries.size+" consultas reales del DAL; cliente, agentes, monedas, créditos, unidades, participación, familias y paginación.");
 db.close();

@@ -88,6 +88,11 @@ $smoke = @'
  check(document.querySelector('#coverageField').hidden&&!document.querySelector('#summaryCriteria').hidden,'Resumen muestra criterios fijos y no ofrece cobertura incompatible');
  check(window.calls.filter(u=>u.pathname.includes('Panel')).every(u=>u.searchParams.get('origen')==='true'),'El panel solicita siempre los criterios de referencia');
  check(document.querySelector('#kpis .gca-kpi-amount').textContent==='190,000,000.25','KPI suma el conjunto completo de Resumen');
+ const panelQuery=window.calls.find(u=>u.pathname.includes('Panel')).searchParams;
+ const summaryContext=document.querySelector('#summaryContext');
+ check(!summaryContext.hidden&&summaryContext.textContent.includes(panelQuery.get('desde')+' al '+panelQuery.get('hasta'))&&summaryContext.textContent.includes('2 agentes vinculados'),'Resumen identifica las fechas aplicadas y el alcance');
+ check([...document.querySelectorAll('#kpis .gca-kpi-foot')].filter(e=>e.textContent==='Ambos períodos').length===2,'Conteos identifican los dos períodos');
+ check(document.querySelectorAll('#topAgents .gca-agent-entry').length===1&&document.querySelector('#topAgents .gca-agent-amount').textContent==='GTQ 190.00M','Ranking suma los movimientos por nombre como la referencia');
  document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('LOCAL sin IVA')&&document.querySelector('#printContext').textContent.includes('Cobertura Analytics'),'Impresión de Resumen identifica LOCAL sin IVA y sus exclusiones');
  check(getComputedStyle(document.querySelector('.gca')).color==='rgb(15, 23, 42)','Texto del tema claro');
  check(getComputedStyle(document.querySelector('.gca-kpi')).backgroundColor==='rgb(255, 255, 255)','KPI blanco');
@@ -106,11 +111,12 @@ $smoke = @'
  };
  geometry();
  const decline=document.querySelector('.gca-pct-tag.negative');
- check(decline&&getComputedStyle(decline).color==='rgb(184, 62, 73)','Caídas con color rojo');
+ check(decline&&decline.textContent==='-50.00%'&&getComputedStyle(decline).color==='rgb(184, 62, 73)','Caída por empresa muestra porcentaje y color correctos');
  document.querySelector('[data-view="dashboard"]').focus();check(document.activeElement.dataset.view==='dashboard','Navegación por teclado');
  check(document.querySelector('#kpis').textContent.includes('11'),'Conteos completos del servidor');
  const nav=v=>{document.querySelector('[data-view="'+v+'"]').click();geometry();};
  nav('clientes');await wait();
+ check(summaryContext.hidden,'El contexto de Resumen se oculta en el detalle');
  check(!document.querySelector('#coverageField').hidden&&document.querySelector('#summaryCriteria').hidden&&!document.querySelector('#detailCriteria').hidden,'El detalle conserva su selector de cobertura');
  const coverage=document.querySelector('#coverage');coverage.value='true';coverage.dispatchEvent(new Event('change'));await wait();
  check(window.calls.filter(u=>u.pathname.includes('Detalle')).at(-1).searchParams.get('origen')==='true','El detalle conserva la cobertura Analytics');

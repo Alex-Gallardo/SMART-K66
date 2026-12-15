@@ -54,7 +54,7 @@ $argumentosUiBnc = @('/nologo', '/target:library', '/langversion:latest', "/out:
 & $Compiler $argumentosUiBnc
 if ($LASTEXITCODE -ne 0) { throw 'No compiló el módulo BNC de UI.' }
 Write-Host "OK compilación: controlador BNC, modelos y filtros. Salida temporal: $salidaBnc"
-foreach ($pruebaBnc in @('SapRelacionTests', 'BorradorNcEncabezadoEditableTests')) {
+foreach ($pruebaBnc in @('SapRelacionTests', 'BorradorNcEncabezadoEditableTests', 'BorradorNcDetalleEditableTests')) {
     $ejecutableBnc = Join-Path $salidaBnc ($pruebaBnc + '.exe')
     $argumentosTestBnc = @('/nologo', '/target:exe', "/out:$ejecutableBnc") +
         @($compiladasBnc | ForEach-Object { "/r:$_" }) + @((Join-Path $PSScriptRoot ($pruebaBnc + '.cs')))

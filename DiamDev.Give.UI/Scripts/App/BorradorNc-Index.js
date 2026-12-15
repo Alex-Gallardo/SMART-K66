@@ -48,6 +48,7 @@
     var clienteTimer = null;
     var clienteSecuencia = 0;
     var estadoFacturaSecuencia = 0;
+    var facturasSecuencia = 0;
     var serieSecuencia = 0;
     var seguimientoSecuencia = 0;
     var detalleSecuencia = 0;
@@ -193,6 +194,10 @@
         $("#bncClienteCodigo").attr("aria-disabled", deshabilitado ? "true" : "false");
         $("#bncClienteNombre,#bncNit").prop("readonly", deshabilitado || !encabezadoEditable());
         $("#bncDireccion,#bncCorreo").prop("disabled", deshabilitado);
+        var detalleEditable = !deshabilitado && encabezadoEditable();
+        $("#bncDocumento,#bncFechaDoc,#bncSerieFel,#bncNumeroFel").prop("readonly", !detalleEditable);
+        $("#bncValidarDocumento").toggle(detalleEditable);
+        $("#bncDocumentoGrupo").toggleClass("bnc-input-group", detalleEditable);
         if (deshabilitado) ocultarResultadosClientes($("#bncClienteDropdown"));
     }
 
@@ -393,29 +398,29 @@
     }
 
     function limpiarFactura() {
+        facturasSecuencia++;
+        state.facturas = [];
+        limpiarFacturaSeleccionada();
+        $("#bncDocumento,#bncImporte,#bncDescripcion,#bncConcepto").val("");
+    }
+
+    function limpiarFacturaSeleccionada() {
         window.clearTimeout(estadoFacturaTimer);
         estadoFacturaSecuencia++;
         state.factura = null;
-        state.facturas = [];
-        $("#bncDocumento,#bncFechaDoc,#bncSerieFel,#bncNumeroFel,#bncImporte,#bncDescripcion").val("");
-        $("#bncConcepto").val("");
+        $("#bncFechaDoc,#bncSerieFel,#bncNumeroFel").val("");
         $("#bncSelectedDoc").addClass("is-empty").html('<i class="icon-file-text"></i><span>Seleccione una factura para visualizar su total y antecedentes.</span>');
         ocultarAlertaFactura();
     }
 
     function renderFacturaSeleccionada() {
         var f = state.factura;
-        if (!f) { limpiarFactura(); return; }
         $("#bncSelectedDoc").removeClass("is-empty").html(
             '<div class="bnc-doc-metric"><small>Documento</small><strong>' + escapeHtml(f.DocNum) + " · " + fechaCorta(f.DocDate) + "</strong></div>" +
             '<div class="bnc-doc-metric is-money"><small>Total factura</small><strong>' + dinero(f.DocTotal, f.Moneda) + "</strong></div>" +
             '<div class="bnc-doc-metric is-money is-warning"><small>En otros borradores (informativo)</small><strong>' + dinero(f.Acumulado, f.Moneda) + "</strong></div>" +
             '<div class="bnc-doc-metric is-money is-available"><small>Límite por borrador</small><strong>' + dinero(Math.max(0, numero(f.Disponible)), f.Moneda) + "</strong></div>"
         );
-        $("#bncDocumento").val(f.DocNum || "");
-        $("#bncFechaDoc").val(fechaInput(f.DocDate));
-        $("#bncSerieFel").val(f.SerieFel || "");
-        $("#bncNumeroFel").val(f.NumeroFel || "");
         mostrarAlertasFactura(f);
     }
 
@@ -504,6 +509,7 @@
         $(".bnc-invoice-table").attr("aria-label", exportacion ?
             "Facturas de EXPORTACION desde enero" : "Facturas abiertas de SAP");
         var $button = $("#bncCargarFacturas");
+        var secuencia = ++facturasSecuencia;
         setBusy($button, true, "Buscando");
         $("#bncFacturaBody").empty();
         $("#bncFacturaCount").text("");
@@ -515,16 +521,57 @@
             codigoOperador: codigoOperador(),
             filtro: $("#bncFacturaFiltro").val() || ""
         }).done(function (r) {
+            if (secuencia !== facturasSecuencia) return;
             if (!r || !r.ok) {
                 avisar("error", r && r.msg ? r.msg : "No se pudieron consultar las facturas.");
                 state.facturas = [];
             } else state.facturas = r.data || [];
             renderFacturas();
         }).fail(function (xhr) {
+            if (secuencia !== facturasSecuencia) return;
             avisar("error", mensajeAjax(xhr));
             state.facturas = [];
             renderFacturas();
         }).always(function () { setBusy($button, false); });
+    }
+
+    function consultarDocumento() {
+        if (!encabezadoEditable()) return;
+        if (!clienteSeleccionadoValido()) {
+            avisar("warning", "Seleccione un cliente antes de consultar el documento.");
+            return;
+        }
+        var documento = $("#bncDocumento").val().trim();
+        if (!/^[0-9]+$/.test(documento)) {
+            avisar("warning", "Ingrese un número de documento válido.");
+            return;
+        }
+        var $button = $("#bncValidarDocumento");
+        if ($button.prop("disabled") || (state.factura && String(state.factura.DocNum) === documento)) return;
+        var secuencia = ++facturasSecuencia;
+        $button.prop("disabled", true).attr("aria-busy", "true");
+        get(urls.facturas, {
+            empresa: empresa(),
+            clienteId: state.cliente.CardCode,
+            codigoOperador: codigoOperador(),
+            filtro: documento
+        }).done(function (r) {
+            if (secuencia !== facturasSecuencia) return;
+            if (!r || !r.ok) {
+                avisar("error", r && r.msg ? r.msg : "No se pudo consultar el documento.");
+                return;
+            }
+            var factura = $.grep(r.data || [], function (f) {
+                return String(f.DocNum || "").trim() === documento;
+            })[0];
+            if (!factura) {
+                avisar("warning", "El documento no está disponible para el cliente seleccionado en SAP.");
+                return;
+            }
+            seleccionarFactura(factura);
+        }).fail(function (xhr) {
+            if (secuencia === facturasSecuencia) avisar("error", mensajeAjax(xhr));
+        }).always(function () { $button.prop("disabled", false).removeAttr("aria-busy"); });
     }
 
     function renderFacturas() {
@@ -564,8 +611,7 @@
                 (state.facturas.length === 1 ? " factura abierta" : " facturas abiertas")));
     }
 
-    function seleccionarFactura(index) {
-        var f = state.facturas[index];
+    function seleccionarFactura(f) {
         if (!f) return;
         var monedaEnc = normalizarMoneda($("#bncMoneda").val());
         var monedaDoc = normalizarMoneda(f.Moneda);
@@ -577,7 +623,13 @@
             avisar("warning", "Esta factura no tiene un total positivo.");
             return;
         }
+        facturasSecuencia++;
+        limpiarFacturaSeleccionada();
         state.factura = $.extend({}, f, { Moneda: monedaDoc });
+        $("#bncDocumento").val(f.DocNum || "");
+        $("#bncFechaDoc").val(fechaInput(f.DocDate));
+        $("#bncSerieFel").val(f.SerieFel || "");
+        $("#bncNumeroFel").val(f.NumeroFel || "");
         $("#bncMoneda").val(monedaDoc);
         renderFacturaSeleccionada();
         $("#bncFacturaModal").modal("hide");
@@ -585,7 +637,8 @@
     }
 
     function validarLinea() {
-        if (!state.factura) return "Seleccione una factura.";
+        if (!state.factura) return encabezadoEditable()
+            ? "Seleccione una factura o consulte el documento en SAP." : "Seleccione una factura.";
         if (!$("#bncConcepto").val()) return "Seleccione el concepto.";
         if (!$("#bncDescripcion").val().trim()) return "Escriba la descripción de la línea.";
         var importe = numero($("#bncImporte").val());
@@ -594,6 +647,9 @@
         var fechaDocumento = fechaInput(state.factura.DocDate);
         if (!fechaDocumento) return "No se pudo interpretar la fecha de la factura seleccionada.";
         if (fechaDocumento > $("#bncFecha").val()) return "La fecha de la factura es posterior a la fecha del borrador.";
+        var fechaCapturada = fechaInput($("#bncFechaDoc").val());
+        if (!fechaCapturada) return "Ingrese una fecha de documento válida.";
+        if (fechaCapturada > $("#bncFecha").val()) return "La fecha del documento es posterior a la fecha del borrador.";
         var repetida = $.grep(state.lineas, function (l) { return String(l.Documento) === String(state.factura.DocNum); }).length;
         if (repetida) return "La factura ya está agregada al borrador.";
         var moneda = normalizarMoneda($("#bncMoneda").val());
@@ -608,9 +664,9 @@
         state.lineas.push({
             Concepto: $("#bncConcepto").val(),
             Documento: f.DocNum,
-            FechaDoc: fechaInput(f.DocDate),
-            SerieFel: f.SerieFel || "",
-            NumeroFel: f.NumeroFel || "",
+            FechaDoc: $("#bncFechaDoc").val(),
+            SerieFel: $("#bncSerieFel").val().trim(),
+            NumeroFel: $("#bncNumeroFel").val().trim(),
             TotalFactura: numero(f.DocTotal),
             Pagado: numero(f.Pagado),
             NcPreviaSap: numero(f.NcPreviaSap),
@@ -1194,10 +1250,20 @@
             cargarFacturas();
         });
         $("#bncCargarFacturas").on("click", cargarFacturas);
+        $("#bncValidarDocumento").on("click", consultarDocumento);
+        $("#bncDocumento").on("input", function () {
+            facturasSecuencia++;
+            limpiarFacturaSeleccionada();
+        }).on("keydown", function (e) {
+            if (e.which === 13 && encabezadoEditable()) {
+                e.preventDefault();
+                consultarDocumento();
+            }
+        });
         $("#bncFacturaFiltro").on("keydown", function (e) { if (e.which === 13) { e.preventDefault(); cargarFacturas(); } });
         $("#bncFacturaBody").on("click dblclick", "tr", function (e) {
             if ($(e.target).closest(".bnc-view-invoice").length) return;
-            seleccionarFactura(Number($(this).data("index")));
+            seleccionarFactura(state.facturas[Number($(this).data("index"))]);
         }).on("click", ".bnc-view-invoice", function (e) {
             e.stopPropagation();
         });

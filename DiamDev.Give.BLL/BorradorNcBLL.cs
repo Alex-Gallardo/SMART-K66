@@ -268,29 +268,27 @@ namespace DiamDev.Give.BLL
                 return ResultadoBorradorNc.Error(
                     "El cliente ya no está disponible para el agente seleccionado en SAP.");
 
-            enc.IdCliente = Limpiar(clienteSap.CardCode);
-            enc.Nombre = Limpiar(clienteSap.CardName);
-            enc.Nit = Limpiar(clienteSap.LicTradNum);
-            enc.Agente = string.IsNullOrWhiteSpace(clienteSap.SlpName)
-                ? enc.Agente.Trim() : clienteSap.SlpName.Trim();
-            enc.Direccion = string.IsNullOrWhiteSpace(enc.Direccion)
-                ? Limpiar(clienteSap.Address) : enc.Direccion.Trim();
-            enc.Correo = string.IsNullOrWhiteSpace(enc.Correo)
-                ? Limpiar(clienteSap.Email) : enc.Correo.Trim();
+            bool encabezadoEditable = EsEncabezadoEditable(enc.Agente);
+            AplicarDatosCliente(enc, clienteSap, encabezadoEditable);
 
-            if (string.IsNullOrWhiteSpace(enc.IdCliente) || string.IsNullOrWhiteSpace(enc.Nombre))
+            if (string.IsNullOrWhiteSpace(enc.IdCliente))
                 return ResultadoBorradorNc.Error(
                     "El cliente no tiene código y nombre completos en SAP.");
+            if (string.IsNullOrWhiteSpace(enc.Nombre))
+                return ResultadoBorradorNc.Error(encabezadoEditable
+                    ? "Ingrese el nombre del cliente."
+                    : "El cliente no tiene código y nombre completos en SAP.");
             if (string.IsNullOrWhiteSpace(enc.Nit))
-                return ResultadoBorradorNc.Error(
-                    "El cliente no tiene NIT registrado en SAP. Corríjalo antes de continuar.");
+                return ResultadoBorradorNc.Error(encabezadoEditable
+                    ? "Ingrese el NIT del cliente."
+                    : "El cliente no tiene NIT registrado en SAP. Corríjalo antes de continuar.");
 
             if (Longitud(enc.IdCliente) > 20)
                 return ResultadoBorradorNc.Error("El código del cliente de SAP excede 20 caracteres.");
             if (Longitud(enc.Nombre) > 200)
-                return ResultadoBorradorNc.Error("El nombre del cliente de SAP excede 200 caracteres.");
+                return ResultadoBorradorNc.Error("El nombre del cliente excede 200 caracteres.");
             if (Longitud(enc.Nit) > 50)
-                return ResultadoBorradorNc.Error("El NIT del cliente de SAP excede 50 caracteres.");
+                return ResultadoBorradorNc.Error("El NIT del cliente excede 50 caracteres.");
             if (Longitud(enc.Agente) > 155)
                 return ResultadoBorradorNc.Error("El nombre del agente de SAP excede 155 caracteres.");
             if (Longitud(enc.Direccion) > 200)
@@ -725,6 +723,28 @@ namespace DiamDev.Give.BLL
             !string.IsNullOrEmpty(texto) &&
             CultureInfo.InvariantCulture.CompareInfo.IndexOf(
                 texto, busqueda, CompareOptions.IgnoreCase) >= 0;
+
+        public static bool EsEncabezadoEditable(string agenteOperador)
+        {
+            return string.Equals((agenteOperador ?? "").Trim(), "SALA DE VENTAS",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void AplicarDatosCliente(
+            BorradorNcEncabezado enc, ClienteHana clienteSap, bool encabezadoEditable)
+        {
+            enc.IdCliente = Limpiar(clienteSap.CardCode);
+            enc.Agente = Limpiar(clienteSap.SlpName) ?? enc.Agente;
+            enc.Nombre = Limpiar(encabezadoEditable ? enc.Nombre : clienteSap.CardName);
+            enc.Nit = Limpiar(encabezadoEditable ? enc.Nit : clienteSap.LicTradNum);
+            enc.Direccion = Limpiar(enc.Direccion);
+            enc.Correo = Limpiar(enc.Correo);
+            if (!encabezadoEditable)
+            {
+                enc.Direccion = enc.Direccion ?? Limpiar(clienteSap.Address);
+                enc.Correo = enc.Correo ?? Limpiar(clienteSap.Email);
+            }
+        }
 
         private static string Limpiar(string valor) =>
             string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

@@ -68,6 +68,7 @@ namespace DiamDev.Give.UI.Models
         public string Codigo { get; set; }
         public string Agente { get; set; }
         public string Depto { get; set; }
+        public bool EncabezadoEditable { get; set; }
     }
 
     // El total no forma parte de este contrato. Siempre lo calcula el BLL.

@@ -15,10 +15,15 @@ namespace DiamDev.Give.UI.Controllers
         [HttpGet]
         public ActionResult Operaciones() { Response.Cache.SetNoStore(); return View(); }
 
-        private static GerenciaComercialDA.Filtro AnalyticsFiltro(string empresa, string desde, string hasta, string moneda, int pagina = 1, int tamano = 25, string buscar = "")
+        /// <summary>Mismo máximo de filas por hoja que el Excel de K66-Analytics-Agentes-03.</summary>
+        private const int MaximoAnalytics = 40000;
+
+        // Analytics no filtra por moneda: todo se expresa en quetzales con LineTotal, la moneda local de SAP.
+        private static GerenciaComercialDA.Filtro AnalyticsFiltro(string empresa, string desde, string hasta, int pagina = 1, int tamano = 25, string buscar = "")
         {
-            var f = FiltroValido(empresa == "all" ? "" : empresa, desde, hasta, buscar, moneda, pagina, tamano);
-            if (f.Moneda != "GTQ" && f.Moneda != "USD") throw new ArgumentException("Seleccione GTQ o USD.");
+            if (tamano > MaximoAnalytics) throw new ArgumentException("Tamaño de página inválido.");
+            var f = FiltroValido(empresa == "all" ? "" : empresa, desde, hasta, buscar, "GTQ", pagina, Math.Min(tamano, MaximoExportacion));
+            f.Tamano = tamano;
             ValidarComparacion(f);
             return f;
         }
@@ -72,39 +77,39 @@ namespace DiamDev.Give.UI.Controllers
             } catch (Exception ex) { return Error(ex); }
         }
         [HttpGet]
-        public ActionResult AnalyticsPanel(string empresa, string desde, string hasta, string moneda, bool origen = false)
+        public ActionResult AnalyticsPanel(string empresa, string desde, string hasta)
         {
             Response.Cache.SetNoStore();
             try {
-                var f = AnalyticsFiltro(empresa, desde, hasta, moneda, 1, MaximoExportacion);
-                var agentes = _datos.Analytics(f,"agentes",origen:origen);
-                if (agentes.Rows.Count > 0 && Convert.ToInt32(agentes.Rows[0]["total"]) > MaximoExportacion) throw new ArgumentException("Más de 10,000 agentes con movimientos. Seleccione una empresa.");
-                return JsonGrande(new { general=Filas(_datos.Analytics(f,"general",origen:origen)), tendencia=Filas(_datos.Analytics(f,"tendencia",origen:origen)), agentes=Filas(agentes), productos=Filas(_datos.Analytics(new GerenciaComercialDA.Filtro { Empresa=f.Empresa,Desde=f.Desde,Hasta=f.Hasta,Moneda=f.Moneda,Pagina=1,Tamano=5 },"productos",origen:origen)), conteos=Filas(_datos.Analytics(f,"conteos",origen:origen)), actualizado=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") });
+                var f = AnalyticsFiltro(empresa, desde, hasta, 1, MaximoAnalytics);
+                var agentes = _datos.Analytics(f,"agentes");
+                if (agentes.Rows.Count > 0 && Convert.ToInt32(agentes.Rows[0]["total"]) > MaximoAnalytics) throw new ArgumentException("Demasiados agentes con movimientos. Seleccione una empresa.");
+                return JsonGrande(new { general=Filas(_datos.Analytics(f,"general")), tendencia=Filas(_datos.Analytics(f,"tendencia")), agentes=Filas(agentes), productos=Filas(_datos.Analytics(new GerenciaComercialDA.Filtro { Empresa=f.Empresa,Desde=f.Desde,Hasta=f.Hasta,Pagina=1,Tamano=5 },"productos")), conteos=Filas(_datos.Analytics(f,"conteos")), actualizado=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") });
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
-        public ActionResult AnalyticsDetalle(string vista, string empresa, string desde, string hasta, string moneda, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, int pagina=1, int tamano=25, bool origen=false, string familias=null)
+        public ActionResult AnalyticsDetalle(string vista, string empresa, string desde, string hasta, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, int pagina=1, int tamano=25, string familias=null)
         {
             Response.Cache.SetNoStore();
             try {
                 AnalyticsTexto(agente,cliente,codigo,producto,orden);
                 if (!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(vista)) throw new ArgumentException("Vista inválida.");
-                var f=AnalyticsFiltro(empresa,desde,hasta,moneda,pagina,Math.Min(100,tamano),buscar);
-                _datos.ValidarAgente(f.Empresa,agente,true);
+                var f=AnalyticsFiltro(empresa,desde,hasta,pagina,Math.Min(100,tamano),buscar);
+                _datos.ValidarAgenteAnalytics(f.Empresa,agente);
                 if (!string.IsNullOrWhiteSpace(familias) && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al detalle de productos del perfil.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,false);
-                var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
+                var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,seleccion == null ? null : seleccion.Codigos);
                 int total=tabla.Rows.Count==0?0:Convert.ToInt32(tabla.Rows[0]["total"]);
                 if (tabla.Rows.Count==0 && f.Pagina>1) {
-                    var conteo=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos,true);
+                    var conteo=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,seleccion == null ? null : seleccion.Codigos,true);
                     total=Convert.ToInt32(conteo.Rows[0]["total"]);
                     f.Pagina=Math.Max(1,Math.Min(f.Pagina,(int)Math.Ceiling(total/(double)f.Tamano)));
                     if (total>0) {
-                        tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
+                        tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,seleccion == null ? null : seleccion.Codigos);
                         // Si el conjunto volvió a cambiar entre lecturas, recuperar una vez la primera página.
                         if (tabla.Rows.Count==0 && f.Pagina>1) {
                             f.Pagina=1;
-                            tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
+                            tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,seleccion == null ? null : seleccion.Codigos);
                         }
                         total=tabla.Rows.Count==0?0:Convert.ToInt32(tabla.Rows[0]["total"]);
                     }
@@ -114,39 +119,72 @@ namespace DiamDev.Give.UI.Controllers
             } catch(Exception ex) { return Error(ex); }
         }
         [HttpGet]
-        public ActionResult AnalyticsPerfil(string empresa, string desde, string hasta, string moneda, string agente, bool origen=false, string familias=null)
+        public ActionResult AnalyticsPerfil(string empresa, string desde, string hasta, string agente, string familias=null)
         {
             Response.Cache.SetNoStore();
             try {
                 AnalyticsTexto(agente);
                 if (string.IsNullOrWhiteSpace(agente)) throw new ArgumentException("Seleccione un agente.");
-                var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,10);
-                _datos.ValidarAgente(f.Empresa,agente,true);
+                var f=AnalyticsFiltro(empresa,desde,hasta,1,10);
+                _datos.ValidarAgenteAnalytics(f.Empresa,agente);
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,true);
-                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes-ranking",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,origen:origen,familias:seleccion == null ? null : seleccion.Codigos)) });
+                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes-ranking",agente,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,familias:seleccion == null ? null : seleccion.Codigos)) });
             } catch(Exception ex) { return Error(ex); }
         }
+        private sealed class AnalyticsColumna
+        {
+            public readonly string Clave, Titulo, Formato;
+            public readonly double Ancho;
+            public bool Porcentaje { get { return Clave=="growth" || Clave=="participation"; } }
+            public bool Sumar { get { return new[] {"previous","current","diff","qtyPrevious","qtyCurrent"}.Contains(Clave); } }
+            public AnalyticsColumna(string clave, string titulo)
+            {
+                Clave=clave; Titulo=titulo;
+                Formato=new[] {"previous","current","diff"}.Contains(clave) ? "\"Q \"#,##0.00;[Red](\"Q \"#,##0.00)" : clave=="qtyPrevious" || clave=="qtyCurrent" ? "#,##0.00;[Red](#,##0.00)" : Porcentaje ? "0.00%;[Red](0.00%)" : null;
+                Ancho=clave=="name" ? 53 : clave=="agent" ? 28 : clave=="rank" ? 12 : new[] {"company","type","code","indicator","growth"}.Contains(clave) ? 19 : 23;
+            }
+        }
+        private static readonly Dictionary<string,string> AnalyticsHojas = new Dictionary<string,string> { {"general","Venta General"},{"agentes","Agentes"},{"clientes","Clientes"},{"productos","Productos"},{"producto-agente","Producto-Agente"} };
+        private static readonly Dictionary<string,AnalyticsColumna[]> AnalyticsColumnas = new Dictionary<string,AnalyticsColumna[]> {
+            {"general",AnalyticsCampos("company:Empresa|type:Tipo|previous:Venta año anterior|current:Venta año actual|diff:Diferencia|growth:% Diferencia|participation:% Participación|rank:Ranking")},
+            {"agentes",AnalyticsCampos("agent:Agente|company:Empresa|previous:Venta año anterior|current:Venta año actual|diff:Diferencia|growth:% Crecimiento|indicator:Indicador")},
+            {"clientes",AnalyticsCampos("company:Empresa|code:Cliente código|name:Cliente nombre|agent:Agente|unit:Unidad|qtyPrevious:Cantidad anterior|previous:Venta año anterior|qtyCurrent:Cantidad actual|current:Venta año actual|diff:Diferencia|growth:% Diferencia|participation:% Participación")},
+            {"productos",AnalyticsCampos("code:Código|name:Nombre|company:Empresa|qtyPrevious:Cantidad anterior|previous:Venta año anterior|qtyCurrent:Cantidad actual|current:Venta año actual|diff:Diferencia|growth:% Diferencia|participation:% Participación")},
+            {"producto-agente",AnalyticsCampos("code:Código|name:Nombre|agent:Agente|company:Empresa|qtyPrevious:Cantidad anterior|previous:Venta año anterior|qtyCurrent:Cantidad actual|current:Venta año actual|diff:Diferencia|growth:% Diferencia|participation:% Participación")}
+        };
+        private static AnalyticsColumna[] AnalyticsCampos(string definicion)
+        {
+            return definicion.Split('|').Select(c=>c.Split(':')).Select(c=>new AnalyticsColumna(c[0],c[1])).ToArray();
+        }
+        private static string AnalyticsEmpresa(string empresa) { return empresa=="FAES" ? "FAES / ESCOCESA" : empresa; }
+        private static void AnalyticsBarra(ExcelRange rango)
+        {
+            rango.Style.Font.Bold=true;
+            rango.Style.Font.Color.SetColor(System.Drawing.Color.White);
+            rango.Style.Fill.PatternType=ExcelFillStyle.Solid;
+            rango.Style.Fill.BackgroundColor.SetColor(System.Drawing.Color.FromArgb(21,55,83));
+        }
         [HttpGet]
-        public ActionResult AnalyticsExcel(string vista, string empresa, string desde, string hasta, string moneda, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, bool origen=false, string familias=null)
+        public ActionResult AnalyticsExcel(string vista, string empresa, string desde, string hasta, string agente="", string cliente="", string codigo="", string producto="", string buscar="", string orden="current", bool descendente=true, string familias=null)
         {
             Response.Cache.SetNoStore();
             try {
                 AnalyticsTexto(agente,cliente,codigo,producto,orden);
                 var vistas = vista=="dashboard" ? new[] {"general","agentes","clientes","productos","producto-agente"} : vista=="perfil-agente" ? new[] {"agentes","clientes","producto-agente"} : new[] {vista};
                 if (vistas.Any(v=>!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(v))) throw new ArgumentException("Vista inválida.");
-                var f=AnalyticsFiltro(empresa,desde,hasta,moneda,1,MaximoExportacion,buscar);
-                _datos.ValidarAgente(f.Empresa,agente,true);
+                var f=AnalyticsFiltro(empresa,desde,hasta,1,MaximoAnalytics,buscar);
+                _datos.ValidarAgenteAnalytics(f.Empresa,agente);
                 if (!string.IsNullOrWhiteSpace(familias) && vista != "perfil-agente" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al perfil o a su detalle de productos.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,vista == "perfil-agente");
                 using(var paquete=new ExcelPackage()) {
                     foreach(string dimension in vistas) {
-                        var tabla=_datos.Analytics(f,dimension,agente,cliente,codigo,producto,orden,descendente,origen,seleccion == null ? null : seleccion.Codigos);
-                        if(tabla.Rows.Count>0 && Convert.ToInt32(tabla.Rows[0]["total"])>MaximoExportacion) throw new ArgumentException("La exportación supera 10,000 filas por vista. Reduzca el rango o filtre.");
-                        var hoja=paquete.Workbook.Worksheets.Add(dimension);
-                        var columnas=tabla.Columns.Cast<DataColumn>().Where(c=>!new[] {"rowNumber","total"}.Contains(c.ColumnName)).ToList();
-                        hoja.Cells[1,1].Value="K66 Analytics · "+dimension+" · "+moneda;
-                        hoja.Cells[2,1].Value=(empresa??"Todas")+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
-                        hoja.Cells[3,1].Value="Neto de líneas; moneda documental. Cantidades separadas por unidad. Agentes vinculados al usuario. Cobertura: "+(origen?"Exclusiones Analytics":"Completa");
+                        var tabla=_datos.Analytics(f,dimension,agente,cliente,codigo,producto,orden,descendente,seleccion == null ? null : seleccion.Codigos);
+                        if(tabla.Rows.Count>0 && Convert.ToInt32(tabla.Rows[0]["total"])>MaximoAnalytics) throw new ArgumentException("La exportación supera 40,000 filas en " + AnalyticsHojas[dimension] + ". Reduzca el rango o filtre.");
+                        var hoja=paquete.Workbook.Worksheets.Add(AnalyticsHojas[dimension]);
+                        var columnas=AnalyticsColumnas[dimension];
+                        hoja.Cells[1,1].Value="K66 Analytics · "+AnalyticsHojas[dimension]+" · Importes en Q";
+                        hoja.Cells[2,1].Value=(f.Empresa=="" ? "Todas las empresas" : AnalyticsEmpresa(f.Empresa))+" · "+f.Desde.ToString("yyyy-MM-dd")+" al "+f.Hasta.ToString("yyyy-MM-dd");
+                        hoja.Cells[3,1].Value="Ventas netas: facturas menos notas de crédito, en quetzales sin IVA. Excluye CL0149, OTROS y EMPLEADOS. "+(_datos.AlcanceTotal ? "Todos los agentes." : "Agentes vinculados al usuario.");
                         string contexto = vista == "perfil-agente" || seleccion != null ? "Agente: " + agente + " · Familias: " + (seleccion == null ? "Todas" : seleccion.Descripcion) : "";
                         if (!string.IsNullOrWhiteSpace(cliente)) contexto += (contexto.Length > 0 ? " · " : "") + "Cliente: " + cliente.Trim();
                         if (!string.IsNullOrWhiteSpace(agente) && vista != "perfil-agente" && seleccion == null) contexto += (contexto.Length > 0 ? " · " : "") + "Agente: " + agente;
@@ -154,22 +192,35 @@ namespace DiamDev.Give.UI.Controllers
                         if (!string.IsNullOrWhiteSpace(codigo)) contexto += (contexto.Length > 0 ? " · " : "") + (dimension=="clientes" ? "Código de cliente: " : "Código de producto: ") + codigo.Trim();
                         if (!string.IsNullOrWhiteSpace(producto)) contexto += (contexto.Length > 0 ? " · " : "") + "Producto: " + producto.Trim();
                         if (contexto.Length > 0) hoja.Cells[4,1].Value=CeldaSegura(contexto);
-                        var etiquetas = new Dictionary<string,string> { {"company","Empresa"},{"agent","Agente"},{"agentCode","Código agente SAP"},{"agentKey","Empresa y agente"},{"code","Código"},{"name","Nombre"},{"unit","Unidad"},{"current","Venta actual"},{"previous","Venta anterior"},{"qtyCurrent","Cantidad actual"},{"qtyPrevious","Cantidad anterior"},{"diff","Diferencia"},{"growth","Variación %"},{"participation","Participación empresa %"},{"rank","Ranking"},{"indicator","Indicador"},{"type","Tipo"} };
-                        for(int c=0;c<columnas.Count;c++) { string key=columnas[c].ColumnName; hoja.Cells[5,c+1].Value=etiquetas.ContainsKey(key)?etiquetas[key]:key; }
-                        for(int r=0;r<tabla.Rows.Count;r++) for(int c=0;c<columnas.Count;c++) {
-                            var valor=tabla.Rows[r][columnas[c]];
-                            var celda=hoja.Cells[r+6,c+1];
-                            celda.Value=valor==DBNull.Value ? null : valor is string ? CeldaSegura(valor) : valor;
-                            if(valor!=DBNull.Value && new[] {"growth","participation"}.Contains(columnas[c].ColumnName)) { celda.Value=Convert.ToDecimal(valor)/100m; celda.Style.Numberformat.Format="0.00%"; }
-                            else if(valor is decimal || valor is double) celda.Style.Numberformat.Format="#,##0.00;[Red](#,##0.00)";
+                        for(int c=0;c<columnas.Length;c++) { hoja.Cells[5,c+1].Value=columnas[c].Titulo; hoja.Column(c+1).Width=columnas[c].Ancho; }
+                        int ultima=tabla.Rows.Count+5;
+                        for(int c=0;c<columnas.Length;c++) {
+                            var columna=columnas[c];
+                            if(tabla.Rows.Count==0 || !tabla.Columns.Contains(columna.Clave)) continue;
+                            for(int r=0;r<tabla.Rows.Count;r++) {
+                                var valor=tabla.Rows[r][columna.Clave];
+                                if(valor==DBNull.Value) continue;
+                                var celda=hoja.Cells[r+6,c+1];
+                                if(columna.Porcentaje) celda.Value=Convert.ToDecimal(valor)/100m;
+                                else if(columna.Clave=="company") celda.Value=AnalyticsEmpresa(Convert.ToString(valor));
+                                else celda.Value=valor is string ? CeldaSegura(valor) : valor;
+                            }
+                            if(columna.Formato!=null) hoja.Cells[6,c+1,ultima,c+1].Style.Numberformat.Format=columna.Formato;
                         }
-                        hoja.Cells[5,1,5,Math.Max(1,columnas.Count)].Style.Font.Bold=true;
-                        hoja.Cells[5,1,5,Math.Max(1,columnas.Count)].Style.Font.Color.SetColor(System.Drawing.Color.White);
-                        hoja.Cells[5,1,5,Math.Max(1,columnas.Count)].Style.Fill.PatternType=ExcelFillStyle.Solid;
-                        hoja.Cells[5,1,5,Math.Max(1,columnas.Count)].Style.Fill.BackgroundColor.SetColor(System.Drawing.Color.FromArgb(21,55,83));
+                        // Totales como en el original: solo columnas que se pueden sumar, separadas de los datos.
+                        if(tabla.Rows.Count>0) {
+                            int filaTotal=ultima+2;
+                            hoja.Cells[filaTotal,1].Value="TOTAL";
+                            for(int c=0;c<columnas.Length;c++) if(columnas[c].Sumar && tabla.Columns.Contains(columnas[c].Clave)) {
+                                string clave=columnas[c].Clave;
+                                hoja.Cells[filaTotal,c+1].Value=tabla.Rows.Cast<DataRow>().Where(r=>r[clave]!=DBNull.Value).Sum(r=>Convert.ToDecimal(r[clave]));
+                                hoja.Cells[filaTotal,c+1].Style.Numberformat.Format=columnas[c].Formato;
+                            }
+                            AnalyticsBarra(hoja.Cells[filaTotal,1,filaTotal,columnas.Length]);
+                        }
+                        AnalyticsBarra(hoja.Cells[5,1,5,columnas.Length]);
                         hoja.View.FreezePanes(6,1);
-                        if(columnas.Count>0) hoja.Cells[5,1,Math.Max(6,tabla.Rows.Count+5),columnas.Count].AutoFilter=true;
-                        hoja.Cells[hoja.Dimension.Address].AutoFitColumns(10,45);
+                        hoja.Cells[5,1,Math.Max(6,ultima),columnas.Length].AutoFilter=true;
                     }
                     return File(paquete.GetAsByteArray(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","K66-Analytics-"+DateTime.Today.ToString("yyyyMMdd")+".xlsx");
                 }

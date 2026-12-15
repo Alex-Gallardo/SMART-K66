@@ -56,10 +56,11 @@ namespace DiamDev.Give.BLL {
     }
     public class RolBL {
         public static bool Permitido;
+        public static bool VerTodo;
         public static string UltimoPermiso;
         public bool AutorizacionPermisoPorUsuario(string usuario, string permiso) {
             UltimoPermiso = permiso;
-            return Permitido;
+            return permiso == "Control.GerenciaComercial.VerTodo" ? VerTodo : Permitido;
         }
     }
 }
@@ -99,6 +100,8 @@ $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) { throw 'Se requiere Node.js para las pruebas de interfaz.' }
 & $node.Source (Join-Path $PSScriptRoot 'analytics-sql.test.js') $sqlFixtures
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de agregación SQL fallaron.' }
+& $node.Source (Join-Path $PSScriptRoot 'analytics-parity.test.js') $sqlFixtures
+if ($LASTEXITCODE -ne 0) { throw 'Analytics no coincide con el SQL original.' }
 & $node.Source (Join-Path $PSScriptRoot 'gerencia-comercial-ui.test.js')
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de interfaz fallaron.' }
 & $node.Source --check (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-analisis.js')

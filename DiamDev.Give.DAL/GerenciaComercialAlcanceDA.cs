@@ -38,8 +38,10 @@ namespace DiamDev.Give.DAL
         }
         // Un DA sin asignaciones nunca concede acceso general.
         public GerenciaComercialDA() : this(new VinculoUsuario[0]) { }
-        public GerenciaComercialDA(IEnumerable<VinculoUsuario> asignaciones)
+        // alcanceTotal proviene del permiso Control.GerenciaComercial.VerTodo y solo amplía las consultas de Analytics.
+        public GerenciaComercialDA(IEnumerable<VinculoUsuario> asignaciones, bool alcanceTotal = false)
         {
+            AlcanceTotal = alcanceTotal;
             _alcance = new List<AgenteVinculado>();
             foreach (var v in asignaciones ?? Enumerable.Empty<VinculoUsuario>()) {
                 if (v == null) { AsignacionesInvalidas++; continue; }

@@ -82,7 +82,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send("Target.closeTarget",{targetId});
             process.stdout.write("OK layout: "+stem+" · siete vistas, controles, contraste y geometría.\n");
         }
-        for(const accessCase of ["single","none","error"]){
+        for(const accessCase of ["single","total","none","error"]){
             const {targetId}=await send("Target.createTarget",{url:"about:blank"});
             const {sessionId}=await send("Target.attachToTarget",{targetId,flatten:true});
             await send("Page.enable",{},sessionId);

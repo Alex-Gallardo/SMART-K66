@@ -26,7 +26,7 @@ window.fetch=async function(address){
  if(u.pathname.includes('Alcance')){
    if(window.accessCase==='error')return {ok:false,redirected:false,json:async()=>({error:'No se pudieron validar los vínculos'})};
    const assigned=window.accessCase==='none'?[]:String(window.accessCase).startsWith('single')?[agents[0]]:agents;
-   data={puedeConsultar:assigned.length>0,empresas:[...new Set(assigned.map(a=>a.company))],agentes:assigned};
+   data={puedeConsultar:assigned.length>0,alcanceTotal:window.accessCase==='total',empresas:[...new Set(assigned.map(a=>a.company))],agentes:assigned};
  }
  else if(u.pathname.includes('Panel'))data={general:[{company:'FAES',type:'LOCAL',current:150000000.25,previous:100000000.50},{company:'BOLIK',type:'LOCAL',current:40000000,previous:80000000}],agentes:agents,productos:[product],tendencia:trend,conteos:counts,actualizado:'Prueba local'};
  else if(u.pathname.includes('Familias')){
@@ -74,6 +74,11 @@ $smoke = @'
      check(document.querySelector('#applyBtn').disabled&&document.querySelector('#exportBtn').disabled&&document.querySelector('#dashboardView').hidden,'Sin vínculos no habilita consultas ni muestra ceros como resultados');
      check(!window.calls.some(u=>/Panel|Detalle|Perfil/.test(u.pathname)),'Sin vínculos o error no consulta fuentes');
      check(document.querySelector('#accessScope').textContent.includes(window.accessCase==='none'?'Sin agentes':'validar'),'Estado de alcance claro');
+   }else if(window.accessCase==='total'){
+     check(document.querySelector('#accessScope').textContent==='Alcance: todas las empresas y todos los agentes.','VerTodo identifica el alcance total');
+     check(document.querySelector('#kpis').textContent.includes('190,000,000.25'),'VerTodo carga el Resumen');
+     document.querySelector('[data-view="perfil-agente"]').click();await wait();
+     check(document.querySelector('#profileAgent').options.length===3,'VerTodo permite elegir cualquier agente');
    }else{
      check(document.querySelector('[data-company="BOLIK"]').hidden&&document.querySelector('[data-company="GRACO"]').hidden,'Empresas ajenas ocultas');
      check(document.querySelector('[data-company="FAES"]').classList.contains('selected'),'Única empresa seleccionada');
@@ -104,12 +109,18 @@ $smoke = @'
  check(decline&&getComputedStyle(decline).color==='rgb(184, 62, 73)','Caídas con color rojo');
  document.querySelector('[data-view="dashboard"]').focus();check(document.activeElement.dataset.view==='dashboard','Navegación por teclado');
  check(document.querySelector('#kpis').textContent.includes('11'),'Conteos completos del servidor');
+ const kpiAmounts=[...document.querySelectorAll('#kpis .gca-kpi-amount')].map(e=>e.textContent);
+ check(kpiAmounts.join('|')==='190,000,000.25|180,000,000.50|9,999,999.75'&&document.querySelector('#kpis .gca-kpi-currency').textContent==='Q','Venta actual, anterior y crecimiento en Q');
+ const top=document.querySelectorAll('#topAgents .gca-agent-entry');
+ check(top.length===1&&top[0].textContent.includes('Q 190.00M')&&top[0].textContent.includes('1. Nombre repetido'),'Top de agentes suma por nombre entre empresas');
+ check(document.querySelector('#topProducts .gca-rank-name').textContent==='Producto <seguro>','Top de productos muestra el nombre, como el original');
+ check(document.querySelector('#periodLabel').textContent.startsWith('Comparando con ')&&document.querySelector('#periodLabel').textContent.includes('Actualizado: Prueba local'),'Período comparado y hora de actualización visibles');
  const nav=v=>{document.querySelector('[data-view="'+v+'"]').click();geometry();};
  nav('clientes');await wait();document.querySelector('#detailFilters').open=true;geometry();check(document.querySelector('#filterProduct').closest('label').hidden,'Filtros no aplicables ocultos');document.querySelector('#detailFilters').open=false;
  check(document.querySelector('#detailTable').textContent.includes('Producto <seguro>'),'Texto seguro en tabla');
  check(!document.querySelector('#detailTable seguro'),'No se inyecta HTML de SAP');
  const mixed=document.querySelector('#detailTable tbody tr');
- check(mixed.cells[1].textContent==='UNIDADES MIXTAS'&&mixed.cells[4].textContent==='VARIOS AGENTES','Cliente consolidado conserva sus etiquetas');
+ check(mixed.cells[4].textContent==='UNIDADES MIXTAS'&&mixed.cells[3].textContent==='VARIOS AGENTES'&&mixed.cells[0].textContent==='FAES / ESCOCESA','Cliente consolidado conserva sus etiquetas');
  check(mixed.cells[5].textContent==='—'&&mixed.cells[7].textContent==='—','Cantidades nulas se muestran sin sumar unidades');
  check(document.querySelectorAll('#detailTable tbody tr')[1].cells[7].textContent==='0','Cero real se conserva como cero');
  document.querySelector('#nextPage').click();await wait();
@@ -171,11 +182,11 @@ $smoke = @'
  check(!document.querySelector('#profileExport').disabled,'Reintentar recupera catálogo y perfil');
  document.querySelector('[data-company="all"]').click();await wait();check(document.querySelector('#profileFamilyWrap').hidden,'Todas no usa filtro PT');
  check(window.calls.filter(u=>u.pathname.includes('Perfil')&&u.searchParams.get('empresa')==='BOLIK').every(u=>u.searchParams.get('familias')),'Ningún perfil BOLIK se consulta sin selección de familias');
- const currency=document.querySelector('#currency');currency.value='USD';currency.dispatchEvent(new Event('change'));await wait();
- check(window.calls.some(u=>u.searchParams.get('moneda')==='USD'),'Moneda enviada al servidor');
+ check(!document.querySelector('#currency,#coverage')&&window.calls.every(u=>!u.searchParams.has('moneda')&&!u.searchParams.has('origen')),'Sin filtros de moneda ni cobertura, como el original');
+ const apply=document.querySelector('#applyBtn');
  window.emptyNext=true;nav('productos');await wait();check(document.querySelector('#detailTable').textContent.includes('No hay resultados'),'Estado vacío claro');check(document.querySelector('#nextPage').disabled,'Paginación vacía deshabilitada');
- window.failNext=true;currency.value='GTQ';currency.dispatchEvent(new Event('change'));await wait();check(document.querySelector('#exportBtn').disabled,'Exportación deshabilitada si falla la consulta');check(document.querySelector('#periodLabel').textContent==='Datos no disponibles','Error persistente visible');
- currency.value='USD';currency.dispatchEvent(new Event('change'));await wait();
+ window.failNext=true;apply.click();await wait();check(document.querySelector('#exportBtn').disabled,'Exportación deshabilitada si falla la consulta');check(document.querySelector('#periodLabel').textContent==='Datos no disponibles','Error persistente visible');
+ apply.click();await wait();
  check(document.querySelector('#message').hidden,'Aviso anterior se limpia al recuperar datos');
  nav('clientes');await wait();
  check(document.querySelector('#detailFilters').open,'Clientes abre los filtros aplicables');

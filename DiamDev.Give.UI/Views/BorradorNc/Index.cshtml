@@ -222,11 +222,17 @@
                         </div>
                         <div class="bnc-field bnc-col-3">
                             <label for="bncDocumento">Documento</label>
-                            <input class="form-control" id="bncDocumento" readonly />
+                            <div id="bncDocumentoGrupo">
+                                <input class="form-control" id="bncDocumento" maxlength="50" inputmode="numeric" readonly />
+                                <button class="bnc-icon-btn" id="bncValidarDocumento" type="button"
+                                        style="display:none" title="Consultar documento en SAP">
+                                    <i class="icon-search" aria-hidden="true"></i><span class="sr-only">Consultar documento en SAP</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="bnc-field bnc-col-3">
                             <label for="bncFechaDoc">Fecha documento</label>
-                            <input class="form-control" type="date" id="bncFechaDoc" readonly />
+                            <input class="form-control" type="date" id="bncFechaDoc" max="@hoy" readonly />
                         </div>
                         <div class="bnc-field bnc-col-3">
                             <label for="bncImporte">Importe <span class="bnc-required">*</span></label>
@@ -234,11 +240,11 @@
                         </div>
                         <div class="bnc-field bnc-col-3">
                             <label for="bncSerieFel">Serie FEL</label>
-                            <input class="form-control" id="bncSerieFel" readonly />
+                            <input class="form-control" id="bncSerieFel" maxlength="20" readonly />
                         </div>
                         <div class="bnc-field bnc-col-3">
                             <label for="bncNumeroFel">Número FEL</label>
-                            <input class="form-control" id="bncNumeroFel" readonly />
+                            <input class="form-control" id="bncNumeroFel" maxlength="150" readonly />
                         </div>
                         <div class="bnc-field bnc-col-6">
                             <label for="bncDescripcion">Descripción <span class="bnc-required">*</span></label>
@@ -581,5 +587,5 @@
     <script src="@Url.Content("~/Scripts/App/BorradorNc-DocumentosPrevios.js?v=20260928")"></script>
     <script src="@Url.Content("~/Scripts/App/BorradorNc-SapIndicadores.js?v=20260928")"></script>
     <script src="@Url.Content("~/Scripts/App/BorradorNc-Adjuntos.js?v=20260831")"></script>
-    <script src="@Url.Content("~/Scripts/App/BorradorNc-Index.js?v=20261215-encabezado-sala-ventas")"></script>
+    <script src="@Url.Content("~/Scripts/App/BorradorNc-Index.js?v=20261215-detalle-sala-ventas")"></script>
 }

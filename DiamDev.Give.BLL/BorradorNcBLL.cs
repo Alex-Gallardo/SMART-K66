@@ -268,7 +268,8 @@ namespace DiamDev.Give.BLL
                 return ResultadoBorradorNc.Error(
                     "El cliente ya no está disponible para el agente seleccionado en SAP.");
 
-            bool encabezadoEditable = EsEncabezadoEditable(enc.Agente);
+            string agenteOperador = enc.Agente;
+            bool encabezadoEditable = EsEncabezadoEditable(agenteOperador);
             AplicarDatosCliente(enc, clienteSap, encabezadoEditable);
 
             if (string.IsNullOrWhiteSpace(enc.IdCliente))
@@ -297,7 +298,7 @@ namespace DiamDev.Give.BLL
                 return ResultadoBorradorNc.Error("El correo no puede exceder 100 caracteres.");
 
             var facturasSap = _hana.ObtenerFacturasBorradorNc(
-                enc.IdEmpresa, enc.IdCliente, enc.Agente, "")
+                enc.IdEmpresa, enc.IdCliente, encabezadoEditable ? agenteOperador : enc.Agente, "")
                 .GroupBy(f => (f.DocNum ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
@@ -310,13 +311,9 @@ namespace DiamDev.Give.BLL
                         "El documento {0} no pertenece al cliente o ya no está disponible en SAP.",
                         documento.Length == 0 ? "indicado" : documento));
 
-                detalle.Documento = facturaSap.DocNum;
-                detalle.FechaDoc = facturaSap.DocDate;
-                detalle.SerieFel = facturaSap.SerieFel;
-                detalle.NumeroFel = facturaSap.NumeroFel;
-                detalle.TotalFactura = facturaSap.DocTotal;
-                detalle.Pagado = facturaSap.Pagado;
-                detalle.Moneda = facturaSap.Moneda;
+                string errorFactura = AplicarDatosFactura(detalle, facturaSap, enc.Fecha, encabezadoEditable);
+                if (errorFactura != null)
+                    return ResultadoBorradorNc.Error(errorFactura);
             }
 
             // Una sola ida a HANA para todas las líneas. Además de reducir la
@@ -366,12 +363,6 @@ namespace DiamDev.Give.BLL
                 if (d.TotalFactura <= 0)
                     return ResultadoBorradorNc.Error(string.Format(
                         "El documento {0} no trae el total de la factura.", doc));
-
-                // R1: la fecha del documento no puede ser posterior a la del borrador
-                if (d.FechaDoc.Date > enc.Fecha.Date)
-                    return ResultadoBorradorNc.Error(string.Format(
-                        "La fecha del documento {0} ({1:dd/MM/yyyy}) es posterior a la del " +
-                        "borrador ({2:dd/MM/yyyy}).", doc, d.FechaDoc, enc.Fecha));
 
                 // R11: una sola moneda por borrador.
                 // En el desktop, elegir una factura sobrescribía la moneda del
@@ -744,6 +735,32 @@ namespace DiamDev.Give.BLL
                 enc.Direccion = enc.Direccion ?? Limpiar(clienteSap.Address);
                 enc.Correo = enc.Correo ?? Limpiar(clienteSap.Email);
             }
+        }
+
+        private static string AplicarDatosFactura(
+            BorradorNcDetalle detalle, FacturaBorradorNc facturaSap, DateTime fechaBorrador,
+            bool detalleEditable)
+        {
+            detalle.Documento = facturaSap.DocNum;
+            detalle.TotalFactura = facturaSap.DocTotal;
+            detalle.Pagado = facturaSap.Pagado;
+            detalle.Moneda = facturaSap.Moneda;
+            detalle.FechaDoc = detalleEditable ? detalle.FechaDoc.Date : facturaSap.DocDate;
+            detalle.SerieFel = detalleEditable ? Limpiar(detalle.SerieFel) : facturaSap.SerieFel;
+            detalle.NumeroFel = detalleEditable ? Limpiar(detalle.NumeroFel) : facturaSap.NumeroFel;
+
+            // R1 también se aplica a la fecha oficial cuando se captura una fecha distinta.
+            DateTime fechaValidar = facturaSap.DocDate.Date > detalle.FechaDoc.Date
+                ? facturaSap.DocDate.Date : detalle.FechaDoc.Date;
+            if (fechaValidar > fechaBorrador.Date)
+                return string.Format(
+                    "La fecha del documento {0} ({1:dd/MM/yyyy}) es posterior a la del " +
+                    "borrador ({2:dd/MM/yyyy}).", detalle.Documento, fechaValidar, fechaBorrador);
+            if (detalleEditable && (Longitud(detalle.SerieFel) > 20 || Longitud(detalle.NumeroFel) > 150))
+                return string.Format(
+                    "En el documento {0}, la serie FEL admite 20 caracteres y el número FEL admite 150.",
+                    detalle.Documento);
+            return null;
         }
 
         private static string Limpiar(string valor) =>

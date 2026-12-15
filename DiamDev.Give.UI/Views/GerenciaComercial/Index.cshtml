@@ -1,5 +1,5 @@
 @{ Layout = "~/Views/Shared/_Layout.cshtml"; ViewBag.Title = "Gerencia Comercial · Analytics"; }
-@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=4")" rel="stylesheet" /> }
+@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=6")" rel="stylesheet" /> }
 <div class="gca" id="k66-analytics" data-theme="all" data-panel="@Url.Action("AnalyticsPanel")" data-detail="@Url.Action("AnalyticsDetalle")" data-profile="@Url.Action("AnalyticsPerfil")" data-excel="@Url.Action("AnalyticsExcel")" data-families="@Url.Action("AnalyticsFamilias")" data-scope="@Url.Action("Alcance")">
 <div class="gca-app-shell">
     <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="general" aria-current="false"><i class="icon-bar-chart" aria-hidden="true"></i>Venta general</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="perfil-agente" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Perfil de agente</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button><button class="gca-nav-link" type="button" data-view="producto-agente" aria-current="false"><i class="icon-exchange" aria-hidden="true"></i>Producto–agente</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
@@ -25,11 +25,10 @@
         <div class="gca-filter-main">
           <label class="gca-field">Desde<input type="date" id="startDate" /></label>
           <label class="gca-field">Hasta<input type="date" id="endDate" /></label>
-          <label class="gca-field">Moneda<select id="currency"><option>GTQ</option><option>USD</option></select></label>
           <button class="gca-btn gca-btn-primary" id="applyBtn" type="button"><i class="icon-filter" aria-hidden="true"></i> Aplicar filtros</button>
         </div>
         <div class="gca-filter-bottom"><span id="periodLabel" role="status" aria-live="polite">Preparando comparación…</span><div class="gca-filter-tools">
-          <details class="gca-criteria"><summary>Criterios de consulta</summary><div><label class="gca-field">Cobertura<select id="coverage"><option value="false">Completa</option><option value="true">Exclusiones Analytics</option></select></label><p>Ventas netas de artículos sin impuesto, por moneda documental. La cobertura Analytics excluye CL0149, OTROS y EMPLEADOS.</p></div></details>
+          <details class="gca-criteria"><summary>Criterios de consulta</summary><div><p>Facturas menos notas de crédito de artículos, en quetzales y sin IVA, incluidos los documentos emitidos en dólares. Suma ventas locales y de exportación. Excluye el cliente CL0149 y los vendedores OTROS y EMPLEADOS.</p></div></details>
           <button id="printBtn" class="gca-btn gca-btn-outline" type="button"><i class="icon-print" aria-hidden="true"></i> PDF / Imprimir</button>
         </div></div>
       </section>
@@ -214,9 +213,9 @@
           </div>
         </div>
       </section>
-      <footer class="gca-page-footer">Las cantidades se mantienen por unidad de venta. Local/Exportación se clasifica por prefijo CL del cliente. Cobertura Analytics excluye CL0149, OTROS y EMPLEADOS. Ventas netas calculadas desde SAP HANA · Uso interno autorizado.</footer>
+      <footer class="gca-page-footer">Ventas netas en quetzales calculadas desde SAP HANA. Local/Exportación se clasifica por prefijo CL del cliente. Excluye CL0149, OTROS y EMPLEADOS · Uso interno autorizado.</footer>
     </main>
   </div>
 
 </div>
-@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=6")"></script> }
+@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=10")"></script> }

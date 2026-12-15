@@ -20,6 +20,8 @@ namespace DiamDev.Give.UI.Controllers
     [Permiso("Control.GerenciaComercial.Ver")]
     public sealed partial class GerenciaComercialController : Controller
     {
+        /// <summary>Permite consultar en Analytics a todos los agentes y empresas. No amplía Consultas operativas.</summary>
+        private const string PermisoVerTodo = "Control.GerenciaComercial.VerTodo";
         private GerenciaComercialDA _datosUsuario;
         private GerenciaComercialDA _datos {
             get {
@@ -28,7 +30,8 @@ namespace DiamDev.Give.UI.Controllers
                     if (usuarioId <= 0) throw new UnauthorizedAccessException("No se pudo identificar al usuario autenticado.");
                     var asignaciones = new UsuarioEmpresaBL().ObtenerPorUsuarioId(usuarioId);
                     var vinculos = asignaciones.Select(a => new GerenciaComercialDA.VinculoUsuario { EmpresaId=a.EmpresaId,Codigo=a.Codigo });
-                    _datosUsuario = new GerenciaComercialDA(GerenciaComercialDA.ResolverAsignaciones(vinculos));
+                    bool alcanceTotal = new RolBL().AutorizacionPermisoPorUsuario(User.Identity.Name, PermisoVerTodo);
+                    _datosUsuario = new GerenciaComercialDA(GerenciaComercialDA.ResolverAsignaciones(vinculos), alcanceTotal);
                 }
                 return _datosUsuario;
             }
@@ -43,9 +46,14 @@ namespace DiamDev.Give.UI.Controllers
         {
             Response.Cache.SetNoStore();
             try {
+                if (_datos.AlcanceTotal) {
+                    var todos = _datos.AnalyticsAgentes().Rows.Cast<DataRow>().Select(r => new { company=Convert.ToString(r["company"]),agentCode=Convert.ToString(r["agentCode"],CultureInfo.InvariantCulture),agentKey=Convert.ToString(r["company"])+"|"+Convert.ToString(r["agentCode"],CultureInfo.InvariantCulture),agent=Convert.ToString(r["agent"]) }).ToList();
+                    return JsonGrande(new { puedeConsultar=todos.Count>0,alcanceTotal=true,empresas=todos.Select(a=>a.company).Distinct().ToArray(),agentes=todos,advertencia=(string)null });
+                }
                 var agentes = _datos.AgentesAutorizados;
                 return JsonGrande(new {
                     puedeConsultar=agentes.Count>0,
+                    alcanceTotal=false,
                     empresas=agentes.Select(a=>a.Empresa).Distinct().ToArray(),
                     agentes=agentes.Select(a=>new { company=a.Empresa,agentCode=a.CodigoSap.ToString(CultureInfo.InvariantCulture),agentKey=a.Clave,agent=a.Nombre }),
                     advertencia=_datos.AsignacionesInvalidas>0 ? "Algunas asignaciones de Usuario_Empresa tienen empresa o código SAP inválido. Solicite su revisión." : null

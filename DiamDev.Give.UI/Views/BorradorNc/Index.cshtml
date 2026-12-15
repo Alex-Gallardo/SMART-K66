@@ -131,6 +131,7 @@
                                     <span data-empresa="@empresa.Nombre"
                                           data-codigo="@operador.Codigo"
                                           data-agente="@operador.Agente"
+                                          data-encabezado-editable="@(operador.EncabezadoEditable ? "true" : "false")"
                                           data-depto="@operador.Depto"></span>
                                 }
                             }
@@ -154,11 +155,11 @@
                         </div>
                         <div class="bnc-field bnc-col-5">
                             <label for="bncClienteNombre">Nombre</label>
-                            <input class="form-control" id="bncClienteNombre" readonly />
+                            <input class="form-control" id="bncClienteNombre" maxlength="200" readonly />
                         </div>
                         <div class="bnc-field bnc-col-2">
                             <label for="bncNit">NIT</label>
-                            <input class="form-control" id="bncNit" readonly />
+                            <input class="form-control" id="bncNit" maxlength="50" readonly />
                         </div>
                         <div class="bnc-field bnc-col-2">
                             <label for="bncMoneda">Moneda <span class="bnc-required">*</span></label>
@@ -171,11 +172,11 @@
                         </div>
                         <div class="bnc-field bnc-col-7">
                             <label for="bncDireccion">Dirección</label>
-                            <input class="form-control" id="bncDireccion" maxlength="200" />
+                            <input class="form-control" id="bncDireccion" maxlength="200" disabled />
                         </div>
                         <div class="bnc-field bnc-col-5">
                             <label for="bncCorreo">Correo</label>
-                            <input class="form-control" type="email" id="bncCorreo" maxlength="100" />
+                            <input class="form-control" type="email" id="bncCorreo" maxlength="100" disabled />
                         </div>
                     </div>
 
@@ -580,5 +581,5 @@
     <script src="@Url.Content("~/Scripts/App/BorradorNc-DocumentosPrevios.js?v=20260928")"></script>
     <script src="@Url.Content("~/Scripts/App/BorradorNc-SapIndicadores.js?v=20260928")"></script>
     <script src="@Url.Content("~/Scripts/App/BorradorNc-Adjuntos.js?v=20260831")"></script>
-    <script src="@Url.Content("~/Scripts/App/BorradorNc-Index.js?v=20261008-exportacion-enero")"></script>
+    <script src="@Url.Content("~/Scripts/App/BorradorNc-Index.js?v=20261215-encabezado-sala-ventas")"></script>
 }

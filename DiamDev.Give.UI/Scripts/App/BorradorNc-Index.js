@@ -170,6 +170,7 @@
     function empresa() { return $("#bncEmpresa").val() || ""; }
     function codigoOperador() { return $("#bncAgente").val() || ""; }
     function agente() { return $("#bncAgente option:selected").data("agent") || ""; }
+    function encabezadoEditable() { return $("#bncAgente option:selected").data("encabezado-editable") === true; }
     function esAgenteExportacion() { return $.trim(String(agente())).toUpperCase() === "EXPORTACION"; }
 
     function cargarCatalogoOperadores() {
@@ -180,6 +181,7 @@
                 empresa: String($item.data("empresa") || ""),
                 codigo: String($item.data("codigo") || ""),
                 agente: String($item.data("agente") || ""),
+                encabezadoEditable: $item.data("encabezado-editable") === true,
                 depto: String($item.data("depto") || "")
             });
         });
@@ -189,6 +191,8 @@
         var deshabilitado = !empresa() || !codigoOperador();
         $("#bncBuscarCliente,#bncClienteCodigo").prop("disabled", deshabilitado);
         $("#bncClienteCodigo").attr("aria-disabled", deshabilitado ? "true" : "false");
+        $("#bncClienteNombre,#bncNit").prop("readonly", deshabilitado || !encabezadoEditable());
+        $("#bncDireccion,#bncCorreo").prop("disabled", deshabilitado);
         if (deshabilitado) ocultarResultadosClientes($("#bncClienteDropdown"));
     }
 
@@ -213,6 +217,7 @@
             $select.append(
                 $("<option>", { value: operador.codigo, text: texto })
                     .data("agent", operador.agente)
+                    .data("encabezado-editable", operador.encabezadoEditable)
                     .data("depto", operador.depto)
             );
         });
@@ -244,6 +249,7 @@
     function limpiarCliente() {
         state.cliente = null;
         $("#bncClienteCodigo,#bncClienteNombre,#bncNit,#bncDireccion,#bncCorreo").val("");
+        limpiarBusquedaClientes();
         ocultarResultadosClientes($("#bncClienteDropdown"));
         if (!state.lineas.length) $("#bncMoneda").val("");
         $("#bncClientStripTitle").text("Ningún cliente seleccionado");
@@ -267,12 +273,20 @@
         $("#bncDireccion").val(cliente.Address || "");
         $("#bncCorreo").val(cliente.Email || "");
         if (!state.lineas.length) $("#bncMoneda").val(normalizarMoneda(cliente.Currency || ""));
-        $("#bncClientStripTitle").text((cliente.CardCode || "") + " · " + (cliente.CardName || ""));
-        $("#bncClientStripMeta").text((cliente.LicTradNum || "Sin NIT") + " · " + (agente() || cliente.SlpName || "Sin agente") + " · " + (normalizarMoneda(cliente.Currency) || "Sin moneda"));
+        actualizarResumenCliente();
         limpiarFactura();
         ocultarResultadosClientes($("#bncClienteDropdown"));
         $("#bncClienteModal").modal("hide");
         return true;
+    }
+
+    function actualizarResumenCliente() {
+        if (!state.cliente) return;
+        var cliente = state.cliente;
+        var nombre = $("#bncClienteNombre").val().trim() || "Sin nombre";
+        var nit = $("#bncNit").val().trim() || "Sin NIT";
+        $("#bncClientStripTitle").text(cliente.CardCode + " · " + nombre);
+        $("#bncClientStripMeta").text(nit + " · " + (agente() || cliente.SlpName || "Sin agente") + " · " + (normalizarMoneda(cliente.Currency) || "Sin moneda"));
     }
 
     function normalizarMoneda(value) {
@@ -795,7 +809,9 @@
         if (!$("#bncFecha").val()) return "Seleccione la fecha.";
         if (!clienteSeleccionadoValido())
             return "Seleccione un cliente de los resultados de búsqueda.";
-        if (!$("#bncNit").val().trim()) return "El cliente no tiene NIT registrado.";
+        if (encabezadoEditable() && !$("#bncClienteNombre").val().trim()) return "Ingrese el nombre del cliente.";
+        if (!$("#bncNit").val().trim())
+            return encabezadoEditable() ? "Ingrese el NIT del cliente." : "El cliente no tiene NIT registrado.";
         if (!agente().trim()) return "No se pudo determinar el agente.";
         if (!$("#bncMoneda").val()) return "Seleccione la moneda.";
         if (!state.lineas.length) return "Agregue al menos una línea.";
@@ -842,7 +858,7 @@
             IdEmpresa: empresa(),
             Fecha: $("#bncFecha").val(),
             IdCliente: state.cliente.CardCode,
-            Nombre: state.cliente.CardName,
+            Nombre: encabezadoEditable() ? $("#bncClienteNombre").val().trim() : state.cliente.CardName,
             Nit: $("#bncNit").val(),
             Direccion: $("#bncDireccion").val(),
             Correo: $("#bncCorreo").val(),
@@ -1099,6 +1115,8 @@
     }
 
     function enlazarEventos() {
+        $("#bncClienteNombre,#bncNit").on("input", actualizarResumenCliente);
+
         $("#bncEmpresa").on("change", function () {
             var nuevaEmpresa = empresa();
             if (state.lineas.length && nuevaEmpresa !== empresaAnterior &&

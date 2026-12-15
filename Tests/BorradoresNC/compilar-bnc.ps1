@@ -54,12 +54,15 @@ $argumentosUiBnc = @('/nologo', '/target:library', '/langversion:latest', "/out:
 & $Compiler $argumentosUiBnc
 if ($LASTEXITCODE -ne 0) { throw 'No compiló el módulo BNC de UI.' }
 Write-Host "OK compilación: controlador BNC, modelos y filtros. Salida temporal: $salidaBnc"
-$argumentosTestBnc = @('/nologo', '/target:exe', "/out:$salidaBnc/SapRelacionTests.exe") +
-    @($compiladasBnc | ForEach-Object { "/r:$_" }) + @((Join-Path $PSScriptRoot 'SapRelacionTests.cs'))
-& $Compiler $argumentosTestBnc
-if ($LASTEXITCODE -ne 0) { throw 'No compiló la prueba de relaciones SAP.' }
-& (Join-Path $salidaBnc 'SapRelacionTests.exe')
-if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba de relaciones SAP.' }
+foreach ($pruebaBnc in @('SapRelacionTests', 'BorradorNcEncabezadoEditableTests')) {
+    $ejecutableBnc = Join-Path $salidaBnc ($pruebaBnc + '.exe')
+    $argumentosTestBnc = @('/nologo', '/target:exe', "/out:$ejecutableBnc") +
+        @($compiladasBnc | ForEach-Object { "/r:$_" }) + @((Join-Path $PSScriptRoot ($pruebaBnc + '.cs')))
+    & $Compiler $argumentosTestBnc
+    if ($LASTEXITCODE -ne 0) { throw "No compiló la prueba $pruebaBnc." }
+    & $ejecutableBnc
+    if ($LASTEXITCODE -ne 0) { throw "Falló la prueba $pruebaBnc." }
+}
 $mvcBnc = Join-Path $repoBnc 'packages/Microsoft.AspNet.Mvc.5.2.9/lib/net45/System.Web.Mvc.dll'
 $pagesBnc = Join-Path $repoBnc 'packages/Microsoft.AspNet.WebPages.3.2.9/lib/net45'
 $razorBnc = Join-Path $repoBnc 'packages/Microsoft.AspNet.Razor.3.2.9/lib/net45/System.Web.Razor.dll'

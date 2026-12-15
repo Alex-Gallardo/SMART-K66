@@ -1008,6 +1008,7 @@ namespace DiamDev.Give.UI.Controllers
                                 {
                                     Codigo = x.Codigo.Trim(),
                                     Agente = codigo.AgenteNombre,
+                                    EncabezadoEditable = BorradorNcBLL.EsEncabezadoEditable(codigo.AgenteNombre),
                                     Depto = (x.DEPTO_RECIBO ?? "").Trim()
                                 };
                             })

@@ -10,7 +10,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <link rel="stylesheet" href="@Url.Content("~/Content/produccion-v2-shared.css?v=20260917.1")">
+    <link rel="stylesheet" href="@Url.Content("~/Content/produccion-v2-shared.css?v=20261221.1")">
 </head>
 
 <body>
@@ -132,6 +132,16 @@
                 </div>
             </div>
 
+            <label class="sub">Tipo de recurso</label>
+            <div class="msel" id="mselTipoRecurso">
+                <button type="button" class="msel-btn">Todos</button>
+                <div class="msel-panel">
+                    <input type="text" class="msel-search" placeholder="Buscar tipo…">
+                    <div class="msel-options"></div>
+                    <div class="msel-actions"><button type="button" data-act="clear">Limpiar</button></div>
+                </div>
+            </div>
+
             <label class="sub">Estado OT</label>
             <select id="filEstado">
                 <option value="">Todos</option>
@@ -141,22 +151,40 @@
         </section>
 
         <section class="kpis">
+            <div class="kpi kpi-oee-card">
+                <div class="label">OEE (preliminar)</div>
+                <div class="value kpi-oee" id="kpiOee">—</div>
+                <div class="delta" id="kpiOeeSub"></div>
+            </div>
+
             <div class="kpi">
-                <div class="label">Horas Paro</div>
+                <div class="label">Horas Reales</div>
+                <div class="value kpi-real" id="kpiReal">—</div>
+                <div class="delta" id="kpiRealSub"></div>
+            </div>
+
+            <div class="kpi">
+                <div class="label">Paro reportado</div>
                 <div class="value kpi-paro" id="kpiParo">—</div>
                 <div class="delta" id="kpiParoSub"></div>
             </div>
 
             <div class="kpi">
-                <div class="label">Horas Reales</div>
-                <div class="value" id="kpiReal">—</div>
-                <div class="delta" id="kpiRealSub"></div>
+                <div class="label">Sin reportar</div>
+                <div class="value kpi-sinrep" id="kpiSinReportar">—</div>
+                <div class="delta" id="kpiSinReportarSub"></div>
             </div>
 
             <div class="kpi">
-                <div class="label">Horas Disponible / sin registrar</div>
+                <div class="label">Disponible (sin programar)</div>
                 <div class="value" id="kpiDisponible">—</div>
                 <div class="delta" id="kpiDisponibleSub"></div>
+            </div>
+
+            <div class="kpi">
+                <div class="label">Error digitación (&gt; 12 h)</div>
+                <div class="value" id="kpiError">—</div>
+                <div class="delta" id="kpiErrorSub"></div>
             </div>
 
             <div class="kpi">
@@ -167,8 +195,8 @@
 
             <div class="kpi">
                 <div class="label">Cant. Producida</div>
-                <div class="value" id="kpiEM">—</div>
-                <div class="delta">cant. total OTs en rango, según filtros</div>
+                <div class="value kpi-cant" id="kpiEM">—</div>
+                <div class="delta">ingreso real del periodo, sin duplicar por recurso</div>
             </div>
 
             <div class="kpi">
@@ -180,9 +208,32 @@
 
         <section class="charts">
             <div class="card full">
-                <h3>Tendencia: Real vs. Plan vs. Paro / Disponible (% de capacidad)</h3>
+                <h3>Tendencia: Reales, Paro, Sin reportar y Disponible (% de capacidad) · OEE</h3>
                 <div class="chart-box trend-box"><canvas id="chartTrend"></canvas></div>
             </div>
+
+            <details class="card full card-collapse" id="cardErrores">
+                <summary>
+                    <h3>Turnos con error de digitación (reales + paro &gt; 12 h por máquina)</h3>
+                    <span class="collapse-count" id="erroresCount">—</span>
+                </summary>
+                <div class="table-wrap errores-wrap">
+                    <table id="tablaErrores" class="tabla-errores">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Turno</th>
+                                <th>Máquina</th>
+                                <th class="num">H. reales</th>
+                                <th class="num">H. paro</th>
+                                <th class="num">Exceso (h)</th>
+                                <th>OT / Pos</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </details>
 
             <div class="card full">
                 <h3>Cantidad producida en el tiempo</h3>
@@ -245,7 +296,8 @@
                                 <th rowspan="2" data-key="Turno">Turno</th>
                                 <th rowspan="2" data-key="Supervisor">Supervisor</th>
                                 <th rowspan="2" data-key="Motivo de Paro">Motivo Paro</th>
-                                <th rowspan="2" data-key="Tiempo de Paro">Tiempo Paro</th>
+                                <th rowspan="2" data-key="Horas Paro Reportadas"
+                                    title="Horas de paro reportadas en BEAS (se capturan en minutos). Si no hay un número, se muestra lo que se capturó.">Paro</th>
                                 <th rowspan="2" data-key="EstadoOT">Estado OT</th>
                                 <th rowspan="2" class="num" data-key="Cantidad Planeada">Cant.Plan</th>
                                 <th rowspan="2" class="num" data-key="Cantidad Hecha">Cant.Hecha</th>
@@ -403,7 +455,7 @@
         </div>
     </main>
 
-    <script src="@Url.Content("~/Scripts/App/produccion-v2-shared.js?v=20260917.1")"></script>
+    <script src="@Url.Content("~/Scripts/App/produccion-v2-shared.js?v=20261221.1")"></script>
     <script>
         const $ = id => document.getElementById(id);
 

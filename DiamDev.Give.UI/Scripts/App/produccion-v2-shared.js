@@ -12,14 +12,16 @@
 // Expected row shape (viene de dashboard_v2.sql):
 //   Fecha, OT, PosicionOT, ItemID, DescripcionItem, UnidadMedida,
 //   CodigoRecurso, DescripcionRecurso, Turno, Supervisor, "Motivo de Paro",
-//   "Tiempo de Paro", FamilyCode, FamilyName, TipoItem,
+//   "Tiempo de Paro", "Horas Paro Reportadas", "Registros Sin Tiempo Paro",
+//   FamilyCode, FamilyName, TipoItem,
 //   EstadoOT, "Cantidad Planeada", "Cantidad Hecha", "Cantidad Real Día",
 //   "Cantidad Real Turno", "Hora Plan",
 //   "Hora Real Día", "Hora Real Rango", "Hora Real OT",
 //   "Pieza*turnoPlan", "Pieza*turnoReal", "Eficiencia Dia", "Eficiencia Rango"
-// "Cantidad Real Día" conserva el total físico de IGN1 para KPI/gráficas;
+// "Cantidad Real Día" conserva el total físico de IGN1 para el KPI y las
+// gráficas por fecha, item, familia y categoría, sin duplicar por recurso;
 // "Cantidad Real Turno" viene de BEAS_ARBZEIT.MENGE_GUT y alimenta el
-// detalle y las tasas por hora de cada turno.
+// detalle, las tasas por hora y la gráfica de cantidad por recurso.
 // =============================================================================
 
 const ProduccionV2Dashboard = (() => {
@@ -33,6 +35,20 @@ const ProduccionV2Dashboard = (() => {
     const fmtPct = n => {
         if (n === null || n === undefined || isNaN(n)) return '—';
         return (Number(n)).toFixed(1) + '%';
+    };
+
+    // Colores fijos por categoría, iguales para las tres empresas.
+    const COLORES = {
+        real: '#22c55e',
+        cantidad: '#1e40af',
+        cantidadBorde: '#3b82f6',
+        error: '#ef4444',
+        sinReportar: '#fb923c',
+        disponible: '#94a3b833',
+        paroA: '#facc15', // paro: franjas amarillo / negro
+        paroB: '#111111',
+        oee: '#38bdf8',
+        plan: '#fbbf24'
     };
 
     const DOW = ['Do', 'Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá'];
@@ -179,18 +195,124 @@ const ProduccionV2Dashboard = (() => {
         return '';
     }
 
-    // Cuenta transiciones de producto por recurso. Es una aproximación: los
+    // =========================================================================
+    // RECURSO → MÁQUINA FÍSICA
+    // La disponibilidad se mide por máquina y turno, no por código de recurso.
+    //  - maquina:  códigos que son la misma máquina se suman bajo uno solo.
+    //  - paralelo: la máquina corre varias posiciones/OT a la vez; las horas
+    //              del turno son la MAYOR de sus posiciones, no la suma.
+    //  - tipo:     'Máquina' | 'Auxiliar' | 'Proceso manual'. Los procesos
+    //              manuales no cuentan para horas ni OEE salvo que se elijan
+    //              en el filtro "Tipo de recurso".
+    // Lista confirmada por Luigi el 18/12/2026. Para agregar o corregir un
+    // recurso basta con editar esta tabla.
+    // =========================================================================
+    const RECURSO_CONFIG = {
+        // PC INYECTORA 01 — el código principal también corre en paralelo.
+        'PCMQ0016': { paralelo: true },
+        'PCMQ0017': { maquina: 'PCMQ0016', paralelo: true }, // IB15
+        'PCMQ0019': { maquina: 'PCMQ0016', paralelo: true }, // IB03
+        'PCMQ0020': { maquina: 'PCMQ0016', paralelo: true }, // IB07
+        'PCMQ0021': { maquina: 'PCMQ0016', paralelo: true }, // IB13
+        'PCMQ0069': { maquina: 'PCMQ0016', paralelo: true }, // IB02
+        'PCMQ0071': { maquina: 'PCMQ0016', paralelo: true }, // IB05
+        // PC MEZCLADOR 01 MOLIDOS
+        'PCMQ0022': { paralelo: true },
+        'PCMQ0023': { maquina: 'PCMQ0022', paralelo: true }, // IB15
+        // PC TERMOFORMADORA V1 = PC TERMOFORMADORA Y BORDEADORA V1
+        'PCMQ0072': { maquina: 'PCMQ0070' },
+        // PP FORMADORA 01 PAPEL BMP = PP FORMADORA PAPEL BMP BMI
+        'PPMQ0013': { maquina: 'PPMQ0005' },
+        // Pendientes de bloquear en SAP; mientras tanto se suman a su reemplazo.
+        'IMPPAP01': { maquina: 'PPMQ0015' },
+        'SLI01': { maquina: 'PPMQ0031' },
+        'ARMADO': { maquina: 'PCMQ0068', tipo: 'Proceso manual' },
+        // Corren varias posiciones en paralelo, sin agrupar.
+        'PPMQ0017': { paralelo: true },
+        'PPMQ0018': { paralelo: true },
+        'PPMQ0019': { paralelo: true },
+        'PPMQ0020': { paralelo: true },
+        'PPMQ0021': { paralelo: true },
+        'PPMQ0022': { paralelo: true }
+    };
+    const TIPOS_RECURSO = ['Máquina', 'Auxiliar', 'Proceso manual'];
+    const CODIGOS_AGRUPADORES = new Set(
+        Object.values(RECURSO_CONFIG).map(config => config.maquina).filter(Boolean));
+
+    let descPorCodigo = {}; // código → descripción de los datos cargados
+
+    function setResourceDescriptions(rows) {
+        descPorCodigo = {};
+        rows.forEach(row => {
+            if (row && row.CodigoRecurso && row.DescripcionRecurso) {
+                descPorCodigo[String(row.CodigoRecurso).trim().toUpperCase()] = row.DescripcionRecurso;
+            }
+        });
+    }
+
+    function infoRecurso(row) {
+        const code = String(row.CodigoRecurso || '').trim().toUpperCase();
+        const description = String(row.DescripcionRecurso || '').trim().toUpperCase();
+        const config = RECURSO_CONFIG[code] || {};
+        const target = config.maquina ? (RECURSO_CONFIG[config.maquina] || {}) : config;
+        let tipo = config.tipo || target.tipo;
+        if (!tipo) {
+            if (/PROCESOS MANUALES|ARMADO/.test(description)) tipo = 'Proceso manual';
+            else if (/MOLINO|MEZCLADOR|COMPACTADORA|PELETIZADORA/.test(description)) tipo = 'Auxiliar';
+            else tipo = 'Máquina';
+        }
+        return {
+            maquina: config.maquina || code || description || '—',
+            tipo,
+            paralelo: Boolean(config.paralelo || target.paralelo)
+        };
+    }
+
+    function machineValue(row) {
+        return infoRecurso(row).maquina;
+    }
+
+    // Etiqueta de la máquina física para el filtro Recurso y las gráficas.
+    function machineLabel(row) {
+        const code = String(row.CodigoRecurso || '').trim().toUpperCase();
+        if (!code) return resourceLabel(row);
+
+        const machine = machineValue(row);
+        const label = resourceLabel({
+            CodigoRecurso: machine,
+            DescripcionRecurso: descPorCodigo[machine]
+                || (machine === code ? row.DescripcionRecurso : '')
+        });
+        return CODIGOS_AGRUPADORES.has(machine) ? `${label} (agrupada)` : label;
+    }
+
+    // Cantidad confirmada en BEAS por turno, agrupada por máquina física.
+    function aggregateShiftQuantity(rows) {
+        const totals = {};
+        rows.forEach(row => {
+            const label = machineLabel(row);
+            totals[label] = (totals[label] || 0) + (+row["Cantidad Real Turno"] || 0);
+        });
+        return totals;
+    }
+
+    // Cuenta transiciones de producto por máquina. Es una aproximación: los
     // datos solo permiten ordenar por fecha y turno, no por hora del evento.
+    // En máquinas paralelas la secuencia se sigue por código de recurso: dos
+    // moldes corriendo a la vez no son un cambio de molde.
     function computeCambiosDeMolde(rows) {
         const turnoOrden = { Dia: 1, Noche: 2 };
         const porRecurso = {};
 
         rows.forEach((row, sequence) => {
-            const identity = resourceValue(row);
+            const info = infoRecurso(row);
+            const identity = info.paralelo
+                ? `${info.maquina}|${resourceValue(row)}`
+                : info.maquina;
             if (!porRecurso[identity]) {
-                porRecurso[identity] = { labels: new Set(), rows: [] };
+                porRecurso[identity] = { machine: info.maquina, labels: new Set(), rows: [] };
             }
-            porRecurso[identity].labels.add(resourceLabel(row));
+            porRecurso[identity].labels.add(machineLabel(row));
             porRecurso[identity].rows.push({ row, sequence });
         });
 
@@ -199,7 +321,7 @@ const ProduccionV2Dashboard = (() => {
         const porRecursoCount = {};
         const porDiaRecurso = {};
 
-        Object.entries(porRecurso).forEach(([identity, resource]) => {
+        Object.values(porRecurso).forEach(resource => {
             const seen = new Set();
             const events = [];
 
@@ -226,12 +348,14 @@ const ProduccionV2Dashboard = (() => {
             for (let i = 1; i < events.length; i++) {
                 if (events[i].itemId === events[i - 1].itemId) continue;
                 count++;
-                const dayKey = `${events[i].fecha}|${identity}`;
+                const dayKey = `${events[i].fecha}|${resource.machine}`;
                 porDiaRecurso[dayKey] = (porDiaRecurso[dayKey] || 0) + 1;
             }
 
-            resource.labels.forEach(label => { porRecursoCount[label] = count; });
-            if (count > 0) recursosConCambio.add(identity);
+            resource.labels.forEach(label => {
+                porRecursoCount[label] = (porRecursoCount[label] || 0) + count;
+            });
+            if (count > 0) recursosConCambio.add(resource.machine);
             total += count;
         });
 
@@ -264,42 +388,194 @@ const ProduccionV2Dashboard = (() => {
         return planPorDia;
     }
 
-    function computeHorasPorTurno(rows) {
-        const horasPorTurno = {};
-        const turnosConFila = new Set();
+    const COMIDA_HORAS = 1;             // tiempo planificado, fuera del OEE
+    const RENDIMIENTO_SOSPECHOSO = 1.2; // > 120%: estándar de BEAS dudoso
+    const TOLERANCIA_HORAS = 0.01;
 
-        rows.forEach(row => {
-            const turno = normalizeTurno(row.Turno);
-            if (!TURNOS_VALIDOS.includes(turno)) return;
-
-            const fecha = normalizeFechaToISO(row.Fecha) || '';
-            const key = `${fecha}|${turno}|${resourceValue(row)}`;
-            horasPorTurno[key] = (horasPorTurno[key] || 0) + (+row["Hora Real Día"] || 0);
-            turnosConFila.add(key);
-        });
-
-        return { horasPorTurno, turnosConFila };
+    function incluirManuales() {
+        return Boolean(msel.mselTipoRecurso &&
+            msel.mselTipoRecurso.getSelected().has('Proceso manual'));
     }
 
-    // Un turno con confirmación usa el faltante de sus 12 horas como paro.
-    // Sin confirmación se considera disponible/sin registrar.
-    function desglosarDiaRecurso(fecha, recurso, horasPorTurno, turnosConFila) {
-        let real = 0;
-        let paro = 0;
-        let disponible = 0;
+    function claveTurno(row) {
+        const turno = normalizeTurno(row.Turno);
+        if (!TURNOS_VALIDOS.includes(turno)) return null;
+        return `${normalizeFechaToISO(row.Fecha) || ''}|${turno}|${machineValue(row)}`;
+    }
 
-        TURNOS_VALIDOS.forEach(turno => {
-            const key = `${fecha}|${turno}|${recurso}`;
-            if (turnosConFila.has(key)) {
-                const hours = Math.max(+horasPorTurno[key] || 0, 0);
-                real += hours;
-                paro += Math.max(TURNO_HORAS - hours, 0);
-            } else {
-                disponible += TURNO_HORAS;
+    // Por cada máquina + fecha + turno con al menos una confirmación en BEAS:
+    //   Reales           = horas de producción reportadas (ZEIT)
+    //   Paro             = horas de paro reportadas (UDF4)
+    //   Sin reportar     = 12 h − Reales − Paro
+    //   Error digitación = lo que Reales + Paro exceda de 12 h
+    // Un turno sin ninguna confirmación cuenta 12 h como Disponible.
+    function computeTurnos(rows, conManuales) {
+        const turnos = new Map();
+        const maquinas = new Map(); // máquina → etiqueta
+
+        rows.forEach(row => {
+            if (!row.CodigoRecurso && !row.DescripcionRecurso) return;
+            const info = infoRecurso(row);
+            if (info.tipo === 'Proceso manual' && !conManuales) return;
+
+            const nombre = machineLabel(row);
+            maquinas.set(info.maquina, nombre);
+            const key = claveTurno(row);
+            if (!key) return;
+
+            if (!turnos.has(key)) {
+                turnos.set(key, {
+                    fecha: normalizeFechaToISO(row.Fecha) || '',
+                    turno: normalizeTurno(row.Turno),
+                    maquina: info.maquina, nombre, paralelo: false,
+                    realSum: 0, realMax: 0, paroSum: 0, paroMax: 0,
+                    horasEstandar: 0, horasConEstandar: 0,
+                    filas: 0, filasSinParo: 0, ots: new Set()
+                });
+            }
+
+            const t = turnos.get(key);
+            const horas = Math.max(+row["Hora Real Día"] || 0, 0);
+            const paro = Math.max(+row["Horas Paro Reportadas"] || 0, 0);
+            t.paralelo = t.paralelo || info.paralelo;
+            t.realSum += horas;
+            t.realMax = Math.max(t.realMax, horas);
+            t.paroSum += paro;
+            t.paroMax = Math.max(t.paroMax, paro);
+            t.filas++;
+            // El SQL cuenta confirmaciones; aquí se cuentan filas del detalle
+            // para que "N de M registros" use la misma unidad.
+            if (+row["Registros Sin Tiempo Paro"] > 0) t.filasSinParo++;
+            t.ots.add(`${row.OT}/${row.PosicionOT}`);
+
+            const planeada = +row["Cantidad Planeada"];
+            const horaPlan = +row["Hora Plan"];
+            const producida = +row["Cantidad Real Turno"];
+            if (planeada > 0 && horaPlan > 0 && producida > 0 && horas > 0) {
+                t.horasEstandar += producida * horaPlan / planeada;
+                t.horasConEstandar += horas;
             }
         });
 
-        return { real, paro, disponible };
+        turnos.forEach(t => {
+            t.real = t.paralelo ? t.realMax : t.realSum;
+            t.paro = t.paralelo ? t.paroMax : t.paroSum;
+            const total = t.real + t.paro;
+            t.error = total > TURNO_HORAS + TOLERANCIA_HORAS;
+            t.exceso = t.error ? total - TURNO_HORAS : 0;
+            t.sinReportar = Math.max(TURNO_HORAS - total, 0);
+            // Lo que cabe en el turno; el exceso va solo en Error digitación.
+            t.realCap = Math.min(t.real, TURNO_HORAS);
+            t.paroCap = Math.min(t.paro, TURNO_HORAS - t.realCap);
+            t.rendimiento = t.horasConEstandar > 0
+                ? t.horasEstandar / t.horasConEstandar
+                : null;
+        });
+
+        return { turnos, maquinas };
+    }
+
+    // Reales + Paro + Sin reportar + Disponible = capacidad de esas fechas.
+    function desglosarDias(fechas, turnosInfo) {
+        const total = {
+            real: 0, realReportado: 0, paro: 0, sinReportar: 0, disponible: 0,
+            exceso: 0, turnosError: 0, turnosConReporte: 0
+        };
+        fechas.forEach(fecha => {
+            turnosInfo.maquinas.forEach((_, maquina) => {
+                TURNOS_VALIDOS.forEach(turno => {
+                    const t = turnosInfo.turnos.get(`${fecha}|${turno}|${maquina}`);
+                    if (!t) {
+                        total.disponible += TURNO_HORAS;
+                        return;
+                    }
+                    total.turnosConReporte++;
+                    total.real += t.realCap;
+                    total.realReportado += t.real;
+                    total.paro += t.paroCap;
+                    total.sinReportar += t.sinReportar;
+                    total.exceso += t.exceso;
+                    if (t.error) total.turnosError++;
+                });
+            });
+        });
+        return total;
+    }
+
+    // OEE preliminar = Disponibilidad × Rendimiento × Calidad
+    //   Disponibilidad = horas reales ÷ (12 h − 1 h de comida) por turno
+    //   Rendimiento    = horas estándar de lo producido ÷ horas reales
+    //                    (tope de 100% por turno)
+    //   Calidad        = 100% hasta que se mida el scrap
+    // Los turnos con error de digitación se excluyen.
+    function computeOee(turnosInfo, fechas) {
+        const horasProgramadas = TURNO_HORAS - COMIDA_HORAS;
+        let programadas = 0;
+        let reales = 0;
+        let realesConEstandar = 0;
+        let ponderado = 0;
+        let excluidos = 0;
+        let sospechosos = 0;
+
+        turnosInfo.turnos.forEach(t => {
+            if (fechas && !fechas.has(t.fecha)) return;
+            if (t.error) {
+                excluidos++;
+                return;
+            }
+            const real = Math.min(t.real, horasProgramadas);
+            programadas += horasProgramadas;
+            reales += real;
+            if (t.rendimiento === null) return;
+            if (t.rendimiento > RENDIMIENTO_SOSPECHOSO) sospechosos++;
+            realesConEstandar += real;
+            ponderado += real * Math.min(t.rendimiento, 1);
+        });
+
+        const disponibilidad = programadas > 0 ? reales / programadas : null;
+        const rendimiento = realesConEstandar > 0 ? ponderado / realesConEstandar : null;
+        const calidad = 1;
+        return {
+            disponibilidad,
+            rendimiento,
+            calidad,
+            oee: disponibilidad !== null && rendimiento !== null
+                ? disponibilidad * rendimiento * calidad
+                : null,
+            excluidos,
+            sospechosos
+        };
+    }
+
+    // Horas reportadas por máquina (respeta las que corren en paralelo). Las
+    // horas sin turno válido se suman tal cual para no ocultarlas.
+    function computeHorasPorMaquina(rows) {
+        const horas = {};
+        computeTurnos(rows, true).turnos.forEach(t => {
+            horas[t.nombre] = (horas[t.nombre] || 0) + t.real;
+        });
+        rows.forEach(row => {
+            const sinTurno = +row["Hora Real Día"] || 0;
+            if (!sinTurno || claveTurno(row)) return;
+            const label = machineLabel(row);
+            horas[label] = (horas[label] || 0) + sinTurno;
+        });
+        return horas;
+    }
+
+    // Horas reales (hasta 12 h por turno) contra 24 h por cada día con filas.
+    function computeUtilizacion(rows) {
+        const porMaquina = {};
+        rows.forEach(row => {
+            const label = machineLabel(row);
+            if (!porMaquina[label]) porMaquina[label] = { real: 0, dias: new Set() };
+            porMaquina[label].dias.add(normalizeFechaToISO(row.Fecha));
+        });
+        computeTurnos(rows, true).turnos.forEach(t => {
+            if (porMaquina[t.nombre]) porMaquina[t.nombre].real += t.realCap;
+        });
+        return Object.entries(porMaquina).map(([label, value]) =>
+            [label, +(value.real / (value.dias.size * 24) * 100).toFixed(1)]);
     }
 
     function enumerarDias(desde, hasta) {
@@ -357,11 +633,6 @@ const ProduccionV2Dashboard = (() => {
             const initials = { GRACO: 'GP', BOLIK: 'BK', ESCOCESA: 'ES' };
             badge.textContent = initials[empresa] || '?';
         }
-    }
-
-    function getAccent() {
-        const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-        return v || '#22d3ee';
     }
 
     // =========================================================================
@@ -465,7 +736,7 @@ const ProduccionV2Dashboard = (() => {
     }
 
     function initMultiSelects() {
-        ['mselItem', 'mselRecurso', 'mselFamilia', 'mselTipo', 'mselPlanta'].forEach(id => {
+        ['mselItem', 'mselRecurso', 'mselFamilia', 'mselTipo', 'mselPlanta', 'mselTipoRecurso'].forEach(id => {
             msel[id] = createMultiSelect(id, onFilterChange);
         });
     }
@@ -505,14 +776,16 @@ const ProduccionV2Dashboard = (() => {
         const fFamilias = skip.has('familia') ? new Set() : msel.mselFamilia.getSelected();
         const fTipos = skip.has('tipo') ? new Set() : msel.mselTipo.getSelected();
         const fPlantas = skip.has('planta') ? new Set() : msel.mselPlanta.getSelected();
+        const fTiposRecurso = skip.has('tipoRecurso') ? new Set() : msel.mselTipoRecurso.getSelected();
         const fEstado = skip.has('estado') ? '' : ($('filEstado') ? $('filEstado').value : '');
 
         return raw.filter(r => {
             if (fItems.size && !fItems.has(r.ItemID)) return false;
-            if (fRecursos.size && !fRecursos.has(resourceValue(r))) return false;
+            if (fRecursos.size && !fRecursos.has(machineValue(r))) return false;
             if (fFamilias.size && !fFamilias.has(r.FamilyName)) return false;
             if (fTipos.size && !fTipos.has(r.TipoItem)) return false;
             if (fPlantas.size && !fPlantas.has(plantaFromRecurso(r))) return false;
+            if (fTiposRecurso.size && !fTiposRecurso.has(infoRecurso(r).tipo)) return false;
             if (fEstado && r.EstadoOT !== fEstado) return false;
             if (!skip.has('fecha') && !dateInRange(r)) return false;
             return true;
@@ -528,8 +801,8 @@ const ProduccionV2Dashboard = (() => {
 
         const recursos = new Map();
         rowsMatchingFilters(['recurso']).forEach(r => {
-            const value = resourceValue(r);
-            if (value !== '—') recursos.set(value, resourceLabel(r));
+            const value = machineValue(r);
+            if (value !== '—') recursos.set(value, machineLabel(r));
         });
         msel.mselRecurso.setOptions(
             [...recursos.entries()]
@@ -551,6 +824,10 @@ const ProduccionV2Dashboard = (() => {
             if (planta) plantas.add(planta);
         });
         msel.mselPlanta.setOptions([...plantas].sort());
+
+        const tiposRecurso = new Set(
+            rowsMatchingFilters(['tipoRecurso']).map(r => infoRecurso(r).tipo));
+        msel.mselTipoRecurso.setOptions(TIPOS_RECURSO.filter(tipo => tiposRecurso.has(tipo)));
     }
 
     function applyFilters() {
@@ -559,12 +836,17 @@ const ProduccionV2Dashboard = (() => {
 
     function render() {
         if (raw.length === 0) {
-            ['kpiReal', 'kpiPlan', 'kpiParo', 'kpiDisponible', 'kpiEM', 'kpiCambios']
+            ['kpiOee', 'kpiReal', 'kpiPlan', 'kpiParo', 'kpiSinReportar', 'kpiDisponible',
+                'kpiError', 'kpiEM', 'kpiCambios']
                 .forEach(id => { if ($(id)) $(id).textContent = '—'; });
-            ['kpiRealSub', 'kpiPlanSub', 'kpiParoSub', 'kpiDisponibleSub', 'kpiCambiosSub']
+            ['kpiOeeSub', 'kpiRealSub', 'kpiPlanSub', 'kpiParoSub', 'kpiSinReportarSub',
+                'kpiDisponibleSub', 'kpiErrorSub', 'kpiCambiosSub']
                 .forEach(id => { if ($(id)) $(id).textContent = ''; });
-            const tbody = $('tabla').querySelector('tbody');
-            while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+            $('kpiError').className = 'value';
+            clearChildren($('tabla').querySelector('tbody'));
+            clearChildren($('tablaErrores').querySelector('tbody'));
+            $('erroresCount').textContent = '—';
+            $('erroresCount').className = 'collapse-count';
             destroyCharts();
             $('status').textContent = 'Sin datos cargados.';
             return;
@@ -627,7 +909,7 @@ const ProduccionV2Dashboard = (() => {
         const labels = distribution.top.map(item =>
             item.label.length > 40 ? item.label.slice(0, 37) + '…' : item.label);
         const data = distribution.top.map(item => item.count);
-        const colors = distribution.top.map(() => '#f59e0b');
+        const colors = distribution.top.map(() => patronParo());
 
         if (distribution.otrosCount > 0) {
             labels.push('Otros');
@@ -679,9 +961,7 @@ const ProduccionV2Dashboard = (() => {
     }
 
     function computeKpisData(rows, desde, hasta, cambios) {
-        const sumReal = rows.reduce((total, row) => total + (+row["Hora Real Día"] || 0), 0);
         const planMap = {};
-
         rows.forEach(row => {
             const key = `${row.OT}|${row.PosicionOT}|${resourceValue(row)}`;
             if (!(key in planMap)) planMap[key] = +row["Hora Plan"] || 0;
@@ -689,7 +969,6 @@ const ProduccionV2Dashboard = (() => {
 
         const sumPlan = Object.values(planMap).reduce((total, value) => total + value, 0);
         const sumCant = aggregateDailyQuantity(rows, () => 'total', false).total || 0;
-        const recursosVistos = new Set(rows.map(resourceValue));
         const range = effectiveDateRange(rows, desde, hasta);
         const diasVistos = new Set(enumerarDias(range.desde, range.hasta));
 
@@ -698,38 +977,48 @@ const ProduccionV2Dashboard = (() => {
             if (fecha) diasVistos.add(fecha);
         });
 
-        const { horasPorTurno, turnosConFila } = computeHorasPorTurno(rows);
-        let sumParo = 0;
-        let sumDisponible = 0;
-        diasVistos.forEach(fecha => {
-            recursosVistos.forEach(recurso => {
-                const detail = desglosarDiaRecurso(fecha, recurso, horasPorTurno, turnosConFila);
-                sumParo += detail.paro;
-                sumDisponible += detail.disponible;
-            });
+        const turnosInfo = computeTurnos(rows, incluirManuales());
+        const horas = desglosarDias(diasVistos, turnosInfo);
+        const numMaquinas = turnosInfo.maquinas.size;
+        const capacidadTotal = numMaquinas * diasVistos.size * 24;
+        const asCapacityPercentage = value => capacidadTotal ? value / capacidadTotal * 100 : null;
+
+        let filasSinParo = 0;
+        let filasConTurno = 0;
+        turnosInfo.turnos.forEach(t => {
+            filasSinParo += t.filasSinParo;
+            filasConTurno += t.filas;
         });
 
-        const capacidadTotal = recursosVistos.size * diasVistos.size * 24;
-        const asCapacityPercentage = value => capacidadTotal ? value / capacidadTotal * 100 : null;
         return {
-            sumReal,
+            sumReal: horas.real,
+            sumRealReportado: horas.realReportado,
             sumPlan,
             sumCant,
-            sumParo,
-            sumDisponible,
+            sumParo: horas.paro,
+            sumSinReportar: horas.sinReportar,
+            sumDisponible: horas.disponible,
+            sumExceso: horas.exceso,
+            turnosError: horas.turnosError,
+            turnosConReporte: horas.turnosConReporte,
             capacidadTotal,
-            pctUtil: asCapacityPercentage(sumReal),
+            pctUtil: asCapacityPercentage(horas.real),
             pctPlanCap: asCapacityPercentage(sumPlan),
-            pctParoCap: asCapacityPercentage(sumParo),
-            pctDispCap: asCapacityPercentage(sumDisponible),
-            recursosVistos,
+            pctParoCap: asCapacityPercentage(horas.paro),
+            pctSinRepCap: asCapacityPercentage(horas.sinReportar),
+            pctDispCap: asCapacityPercentage(horas.disponible),
+            numMaquinas,
             diasVistos,
-            recursoDias: recursosVistos.size * diasVistos.size,
-            numRegistros: rows.length,
+            filasSinParo,
+            filasConTurno,
+            oee: computeOee(turnosInfo, diasVistos),
+            turnosInfo,
             cambiosTotal: cambios ? cambios.total : 0,
             cambiosRecursos: cambios ? cambios.recursosConCambio.size : 0
         };
     }
+
+    let turnosErrorKeys = new Set(); // fecha|turno|máquina con más de 12 h
 
     function renderKpis(rows, cambios) {
         const fromEl = $('from');
@@ -739,24 +1028,102 @@ const ProduccionV2Dashboard = (() => {
             fromEl && fromEl.value,
             toEl && toEl.value,
             cambios);
+        const oee = kpis.oee;
 
-        $('kpiReal').textContent = kpis.pctUtil !== null ? fmtPct(kpis.pctUtil) : '—';
-        $('kpiRealSub').textContent = `${fmt(kpis.sumReal)} h · ${kpis.numRegistros} registros`;
-        $('kpiPlan').textContent = kpis.pctPlanCap !== null ? fmtPct(kpis.pctPlanCap) : '—';
+        $('kpiOee').textContent = oee.oee === null ? '—' : fmtPct(oee.oee * 100);
+        $('kpiOeeSub').textContent = oee.oee === null
+            ? 'sin turnos con estándar'
+            : `Disp. ${fmtPct(oee.disponibilidad * 100)} × Rend. ${fmtPct(oee.rendimiento * 100)} × Cal. 100% (sin scrap)`
+                + (oee.excluidos ? ` · excluye ${oee.excluidos} turno(s) con error` : '')
+                + (oee.sospechosos ? ` · ${oee.sospechosos} turno(s) con estándar sospechoso` : '');
+        $('kpiReal').textContent = fmtPct(kpis.pctUtil);
+        $('kpiRealSub').textContent = `${fmt(kpis.sumReal)} h · ${fmt(kpis.turnosConReporte)} turnos con reporte`
+            + (kpis.sumRealReportado - kpis.sumReal > TOLERANCIA_HORAS
+                ? ` · ${fmt(kpis.sumRealReportado)} h reportadas`
+                : '');
+        $('kpiParo').textContent = fmtPct(kpis.pctParoCap);
+        $('kpiParoSub').textContent = `${fmt(kpis.sumParo)} h · ${fmt(kpis.filasSinParo)} de `
+            + `${fmt(kpis.filasConTurno)} registros sin tiempo de paro`;
+        $('kpiSinReportar').textContent = fmtPct(kpis.pctSinRepCap);
+        $('kpiSinReportarSub').textContent = `${fmt(kpis.sumSinReportar)} h · 12 h − reales − paro`;
+        $('kpiDisponible').textContent = fmtPct(kpis.pctDispCap);
+        $('kpiDisponibleSub').textContent = `${fmt(kpis.sumDisponible)} h sin ningún reporte · `
+            + `${kpis.numMaquinas} máquinas × ${kpis.diasVistos.size} días × 24 h = ${fmt(kpis.capacidadTotal)} h`;
+        $('kpiError').textContent = fmt(kpis.turnosError);
+        $('kpiError').className = 'value ' + (kpis.turnosError ? 'kpi-error' : 'eff-good');
+        $('kpiErrorSub').textContent = kpis.turnosError
+            ? `turno(s) con más de 12 h · ${fmt(kpis.sumExceso)} h de exceso`
+            : 'ningún turno pasa de 12 h';
+        $('kpiPlan').textContent = fmtPct(kpis.pctPlanCap);
         $('kpiPlanSub').textContent = `${fmt(kpis.sumPlan)} h`
             + (kpis.sumPlan ? ` · Δ ${fmt(kpis.sumReal - kpis.sumPlan)} h vs real` : '');
-        $('kpiParo').textContent = kpis.pctParoCap !== null ? fmtPct(kpis.pctParoCap) : '—';
-        $('kpiParo').className = 'value kpi-paro';
-        $('kpiParoSub').textContent = `${fmt(kpis.sumParo)} h · faltante en turnos con confirmación`;
-        $('kpiDisponible').textContent = kpis.pctDispCap !== null ? fmtPct(kpis.pctDispCap) : '—';
-        $('kpiDisponibleSub').textContent = `${fmt(kpis.sumDisponible)} h · turnos sin confirmación`;
         $('kpiEM').textContent = fmt(kpis.sumCant);
         $('kpiCambios').textContent = fmt(kpis.cambiosTotal);
         $('kpiCambiosSub').textContent = `en ${kpis.cambiosRecursos} recurso(s) · estimado, sin duración`;
+
+        turnosErrorKeys = new Set();
+        kpis.turnosInfo.turnos.forEach((t, key) => { if (t.error) turnosErrorKeys.add(key); });
+        renderErrores(kpis.turnosInfo);
+    }
+
+    function appendMessageRow(tbody, colSpan, message) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = colSpan;
+        td.style.textAlign = 'center';
+        td.style.color = '#94a3b8';
+        td.textContent = message;
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+    }
+
+    function appendTag(cell, text, className) {
+        const tag = document.createElement('span');
+        tag.className = className;
+        tag.textContent = text;
+        cell.appendChild(document.createTextNode(' '));
+        cell.appendChild(tag);
+    }
+
+    // Turnos en los que una máquina suma más de 12 h (reales + paro).
+    function renderErrores(turnosInfo) {
+        const maxRows = 200;
+        const tbody = $('tablaErrores').querySelector('tbody');
+        const count = $('erroresCount');
+        const errores = [...turnosInfo.turnos.values()]
+            .filter(t => t.error)
+            .sort((a, b) => b.exceso - a.exceso);
+        const exceso = errores.reduce((total, t) => total + t.exceso, 0);
+
+        count.textContent = errores.length
+            ? `${errores.length} turno(s) · ${fmt(exceso)} h de exceso`
+            : 'sin errores';
+        count.className = 'collapse-count' + (errores.length ? ' has-errors' : '');
+
+        clearChildren(tbody);
+        if (!errores.length) {
+            appendMessageRow(tbody, 7, 'Ningún turno pasa de 12 h con los filtros actuales.');
+            return;
+        }
+
+        errores.slice(0, maxRows).forEach(t => {
+            const tr = document.createElement('tr');
+            appendTextCell(tr, t.fecha);
+            appendTextCell(tr, t.turno);
+            const maquina = appendTextCell(tr, t.nombre);
+            if (t.paralelo) appendTag(maquina, 'paralelo', 'tag');
+            appendTextCell(tr, fmt(t.real), 'num');
+            appendTextCell(tr, fmt(t.paro), 'num');
+            appendTextCell(tr, fmt(t.exceso), 'num kpi-error');
+            appendTextCell(tr, [...t.ots].join(', '));
+            tbody.appendChild(tr);
+        });
+        if (errores.length > maxRows) {
+            appendMessageRow(tbody, 7, `Mostrando ${maxRows} de ${errores.length}`);
+        }
     }
 
     function computeTrendSeries(rows, desde, hasta, bucket, cambios) {
-        const resources = new Set(rows.map(resourceValue));
         const range = effectiveDateRange(rows, desde, hasta);
         const planPorDia = apportionPlanPorDia(rows);
         const cambiosPorDia = {};
@@ -766,7 +1133,7 @@ const ProduccionV2Dashboard = (() => {
             cambiosPorDia[fecha] = (cambiosPorDia[fecha] || 0) + count;
         });
 
-        const { horasPorTurno, turnosConFila } = computeHorasPorTurno(rows);
+        const turnosInfo = computeTurnos(rows, incluirManuales());
         const todosLosDias = new Set(enumerarDias(range.desde, range.hasta));
         rows.forEach(row => {
             const fecha = normalizeFechaToISO(row.Fecha);
@@ -777,59 +1144,104 @@ const ProduccionV2Dashboard = (() => {
         [...todosLosDias].sort().forEach(fecha => {
             const key = bucketKey(fecha, bucket);
             if (!agg[key]) {
-                agg[key] = { real: 0, plan: 0, paro: 0, disponible: 0, capacidad: 0, cambios: 0 };
+                agg[key] = {
+                    real: 0, plan: 0, paro: 0, sinReportar: 0, disponible: 0,
+                    exceso: 0, turnosError: 0, capacidad: 0, cambios: 0, fechas: new Set()
+                };
             }
 
-            resources.forEach(recurso => {
-                const detail = desglosarDiaRecurso(fecha, recurso, horasPorTurno, turnosConFila);
-                agg[key].real += detail.real;
-                agg[key].paro += detail.paro;
-                agg[key].disponible += detail.disponible;
-            });
+            const detail = desglosarDias([fecha], turnosInfo);
+            ['real', 'paro', 'sinReportar', 'disponible', 'exceso', 'turnosError']
+                .forEach(field => { agg[key][field] += detail[field]; });
             agg[key].plan += planPorDia[fecha] || 0;
-            agg[key].capacidad += resources.size * 24;
+            agg[key].capacidad += turnosInfo.maquinas.size * 24;
             agg[key].cambios += cambiosPorDia[fecha] || 0;
+            agg[key].fechas.add(fecha);
         });
 
         const keys = Object.keys(agg).sort();
-        const labels = keys.map(key => bucketLabel(key, bucket));
-        const real = keys.map(key => agg[key].real);
-        const plan = keys.map(key => agg[key].plan);
-        const paro = keys.map(key => agg[key].paro);
-        const disponible = keys.map(key => agg[key].disponible);
-        const capacidad = keys.map(key => agg[key].capacidad);
-        const pct = (value, total) => total > 0 ? value / total * 100 : 0;
+        const hours = field => keys.map(key => agg[key][field]);
+        const pct = field => keys.map(key =>
+            agg[key].capacidad > 0 ? agg[key][field] / agg[key].capacidad * 100 : 0);
 
         return {
             keys,
-            labels,
-            real,
-            plan,
-            paro,
-            disponible,
-            capacidad,
-            realPct: keys.map((key, index) => pct(real[index], capacidad[index])),
-            planPct: keys.map((key, index) => pct(plan[index], capacidad[index])),
-            paroPct: keys.map((key, index) => pct(paro[index], capacidad[index])),
-            disponiblePct: keys.map((key, index) => pct(disponible[index], capacidad[index])),
+            labels: keys.map(key => bucketLabel(key, bucket)),
+            real: hours('real'),
+            plan: hours('plan'),
+            paro: hours('paro'),
+            sinReportar: hours('sinReportar'),
+            disponible: hours('disponible'),
+            exceso: hours('exceso'),
+            capacidad: hours('capacidad'),
+            realPct: pct('real'),
+            planPct: pct('plan'),
+            paroPct: pct('paro'),
+            sinReportarPct: pct('sinReportar'),
+            disponiblePct: pct('disponible'),
+            excesoPct: pct('exceso'),
+            oeePct: keys.map(key => {
+                const oee = computeOee(turnosInfo, agg[key].fechas).oee;
+                return oee === null ? null : oee * 100;
+            }),
             agg,
             bucket
         };
     }
 
-    function buildTrendChart(canvasId, chartsKey, series, accent) {
+    let paroPattern = null;
+
+    // Franjas amarillo / negro para que el paro se distinga de inmediato.
+    function patronParo() {
+        if (paroPattern) return paroPattern;
+        const size = 14;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext('2d');
+        context.fillStyle = COLORES.paroA;
+        context.fillRect(0, 0, size, size);
+        context.strokeStyle = COLORES.paroB;
+        context.lineWidth = size / 2.8;
+        context.lineCap = 'square';
+        for (let x = -size; x <= size * 2; x += size) {
+            context.beginPath();
+            context.moveTo(x, size);
+            context.lineTo(x + size, 0);
+            context.stroke();
+        }
+        paroPattern = context.createPattern(canvas, 'repeat');
+        return paroPattern;
+    }
+
+    function buildTrendChart(canvasId, chartsKey, series) {
+        const bar = (label, data, rawHours, backgroundColor, extra) => ({
+            type: 'bar', label, data, rawHours, backgroundColor, stack: 'pct', order: 2, ...extra
+        });
+
         charts[chartsKey]?.destroy();
         charts[chartsKey] = new Chart($(canvasId), {
             data: {
                 labels: series.labels,
                 datasets: [
-                    { type: 'bar', label: 'Reales', data: series.realPct, backgroundColor: accent, stack: 'pct', rawHours: series.real },
-                    { type: 'bar', label: 'Paro', data: series.paroPct, backgroundColor: '#ef444499', stack: 'pct', rawHours: series.paro },
-                    { type: 'bar', label: 'Disponible / sin registrar', data: series.disponiblePct, backgroundColor: '#94a3b833', stack: 'pct', rawHours: series.disponible },
+                    bar('Reales', series.realPct, series.real, COLORES.real),
+                    bar('Paro reportado', series.paroPct, series.paro, patronParo(),
+                        { borderColor: COLORES.paroA, borderWidth: 1 }),
+                    bar('Sin reportar', series.sinReportarPct, series.sinReportar, COLORES.sinReportar),
+                    bar('Disponible (sin programar)', series.disponiblePct, series.disponible,
+                        COLORES.disponible),
+                    bar('Error digitación (> 12 h)', series.excesoPct, series.exceso, COLORES.error,
+                        { borderColor: '#fca5a5', borderWidth: 1 }),
+                    {
+                        type: 'line', label: 'OEE preliminar', data: series.oeePct,
+                        borderColor: COLORES.oee, backgroundColor: COLORES.oee + '33', borderWidth: 2,
+                        tension: .3, pointRadius: 3, spanGaps: true, order: 0
+                    },
                     {
                         type: 'line', label: 'Planificadas (prorrateada)', data: series.planPct,
-                        borderColor: '#fbbf24', backgroundColor: '#fbbf2433', borderWidth: 3,
-                        tension: .3, borderDash: [5, 5], pointRadius: 4, rawHours: series.plan, order: 0
+                        borderColor: COLORES.plan, backgroundColor: COLORES.plan + '33', borderWidth: 3,
+                        tension: .3, borderDash: [5, 5], pointRadius: 4, rawHours: series.plan,
+                        order: 0, hidden: true
                     }
                 ]
             },
@@ -848,11 +1260,15 @@ const ProduccionV2Dashboard = (() => {
                             },
                             afterBody: items => {
                                 if (!items.length) return [];
-                                const index = items[0].dataIndex;
-                                return [
-                                    `Capacidad disponible: ${fmt(series.capacidad[index])} h`,
-                                    `Cambios de molde: ${fmt(series.agg[series.keys[index]].cambios)}`
+                                const detail = series.agg[series.keys[items[0].dataIndex]];
+                                const lines = [
+                                    `Capacidad: ${fmt(detail.capacidad)} h`,
+                                    `Cambios de molde: ${fmt(detail.cambios)}`
                                 ];
+                                if (detail.turnosError) {
+                                    lines.push(`⚠ ${detail.turnosError} turno(s) con más de 12 h`);
+                                }
+                                return lines;
                             }
                         }
                     }
@@ -866,10 +1282,15 @@ const ProduccionV2Dashboard = (() => {
                         },
                         grid: { color: '#27344966' }
                     },
+                    // Sin tope fijo: el error de digitación se dibuja sobre el 100%.
                     y: {
-                        stacked: true, min: 0, max: 100,
+                        stacked: true, min: 0, suggestedMax: 100,
                         ticks: { color: '#94a3b8', callback: value => value + '%' },
-                        grid: { color: '#27344966' }
+                        grid: {
+                            color: context => context.tick && context.tick.value === 100
+                                ? '#e2e8f0'
+                                : '#27344966'
+                        }
                     }
                 }
             }
@@ -885,7 +1306,7 @@ const ProduccionV2Dashboard = (() => {
             toEl && toEl.value,
             $('bucket').value,
             cambios);
-        buildTrendChart('chartTrend', 'trend', series, getAccent());
+        buildTrendChart('chartTrend', 'trend', series);
     }
 
     // Cantidad producida a lo largo del tiempo — mismo eje X/bucket que
@@ -925,7 +1346,7 @@ const ProduccionV2Dashboard = (() => {
         charts.qty?.destroy();
         charts.qty = new Chart($('chartQty'), {
             type: 'bar',
-            data: { labels, datasets: [{ label: 'Cantidad producida', data: qty, backgroundColor: '#f472b6' }] },
+            data: { labels, datasets: [{ label: 'Cantidad producida', data: qty, backgroundColor: COLORES.cantidad, borderColor: COLORES.cantidadBorde, borderWidth: 1 }] },
             options: {
                 responsive: true, maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
@@ -944,19 +1365,24 @@ const ProduccionV2Dashboard = (() => {
         });
     }
 
+    // Acorta solo el texto del eje; el tooltip conserva la etiqueta completa.
+    const LABEL_TICKS = {
+        color: '#94a3b8',
+        callback: function (value) {
+            const label = this.getLabelForValue(value);
+            return label.length > 40 ? label.slice(0, 37) + '…' : label;
+        }
+    };
+
     function drawByResource(rows, cambios) {
-        const agg = {};
-        rows.forEach(r => {
-            const k = resourceLabel(r);
-            agg[k] = (agg[k] || 0) + (+r["Hora Real Día"] || 0);
-        });
-        const pairs = Object.entries(agg).sort((a, b) => b[1] - a[1]).slice(0, 15);
-        const accent = getAccent();
+        const pairs = Object.entries(computeHorasPorMaquina(rows))
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 15);
 
         charts.rec?.destroy();
         charts.rec = new Chart($('chartRec'), {
             type: 'bar',
-            data: { labels: pairs.map(p => p[0]), datasets: [{ label: 'Horas reales', data: pairs.map(p => p[1]), backgroundColor: accent }] },
+            data: { labels: pairs.map(p => p[0]), datasets: [{ label: 'Horas reales', data: pairs.map(p => p[1]), backgroundColor: COLORES.real }] },
             options: {
                 responsive: true, maintainAspectRatio: false, indexAxis: 'y',
                 plugins: {
@@ -969,20 +1395,20 @@ const ProduccionV2Dashboard = (() => {
                 },
                 scales: {
                     x: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#27344966' } },
-                    y: { ticks: { color: '#94a3b8' }, grid: { color: '#27344966' } }
+                    y: { ticks: LABEL_TICKS, grid: { color: '#27344966' } }
                 }
             }
         });
     }
 
     function drawByResourceQty(rows, cambios) {
-        const agg = aggregateDailyQuantity(rows, resourceLabel, true);
+        const agg = aggregateShiftQuantity(rows);
         const pairs = Object.entries(agg).sort((a, b) => b[1] - a[1]).slice(0, 15);
 
         charts.recQty?.destroy();
         charts.recQty = new Chart($('chartRecQty'), {
             type: 'bar',
-            data: { labels: pairs.map(p => p[0]), datasets: [{ label: 'Cantidad real', data: pairs.map(p => p[1]), backgroundColor: '#38bdf8' }] },
+            data: { labels: pairs.map(p => p[0]), datasets: [{ label: 'Cantidad real', data: pairs.map(p => p[1]), backgroundColor: COLORES.cantidad, borderColor: COLORES.cantidadBorde, borderWidth: 1 }] },
             options: {
                 responsive: true, maintainAspectRatio: false, indexAxis: 'y',
                 plugins: {
@@ -995,7 +1421,7 @@ const ProduccionV2Dashboard = (() => {
                 },
                 scales: {
                     x: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#27344966' } },
-                    y: { ticks: { color: '#94a3b8' }, grid: { color: '#27344966' } }
+                    y: { ticks: LABEL_TICKS, grid: { color: '#27344966' } }
                 }
             }
         });
@@ -1025,20 +1451,14 @@ const ProduccionV2Dashboard = (() => {
         charts.item?.destroy();
         charts.item = new Chart($('chartItem'), {
             type: 'bar',
-            data: { labels, datasets: [{ label: 'Cantidad hecha', data: pairs.map(([, v]) => v.qty), backgroundColor: '#f472b6' }] },
+            data: { labels, datasets: [{ label: 'Cantidad hecha', data: pairs.map(([, v]) => v.qty), backgroundColor: COLORES.cantidad, borderColor: COLORES.cantidadBorde, borderWidth: 1 }] },
             options: {
                 responsive: true, maintainAspectRatio: false, indexAxis: 'y',
                 plugins: { legend: { display: false } },
                 scales: {
                     x: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#27344966' } },
                     y: {
-                        ticks: {
-                            color: '#94a3b8',
-                            callback: function (value) {
-                                const label = this.getLabelForValue(value);
-                                return label.length > 40 ? label.slice(0, 37) + '…' : label;
-                            }
-                        },
+                        ticks: LABEL_TICKS,
                         grid: { color: '#27344966' }
                     }
                 }
@@ -1047,25 +1467,7 @@ const ProduccionV2Dashboard = (() => {
     }
 
     function drawUtil(rows) {
-        const map = {};
-        rows.forEach(r => {
-            const rec = resourceLabel(r);
-            const fecha = String(r.Fecha).slice(0, 10);
-            const dk = fecha + '|' + resourceValue(r);
-
-            if (!map[rec]) map[rec] = { real: {}, dias: new Set() };
-
-            map[rec].real[dk] = (map[rec].real[dk] || 0) + (+r["Hora Real Día"] || 0);
-            map[rec].dias.add(fecha);
-        });
-
-        const pairs = [];
-        Object.entries(map).forEach(([rec, v]) => {
-            const totReal = Object.values(v.real).reduce((a, h) => a + h, 0);
-            const dispo = v.dias.size * 24;
-            if (dispo > 0) pairs.push([rec, +(totReal / dispo * 100).toFixed(1)]);
-        });
-
+        const pairs = computeUtilizacion(rows);
         pairs.sort((a, b) => b[1] - a[1]);
         const top = pairs.slice(0, 15);
 
@@ -1084,7 +1486,7 @@ const ProduccionV2Dashboard = (() => {
                 plugins: { legend: { display: false } },
                 scales: {
                     x: { min: 0, max: 100, ticks: { color: '#94a3b8', callback: v => v + '%' }, grid: { color: '#27344966' } },
-                    y: { ticks: { color: '#94a3b8' }, grid: { color: '#27344966' } }
+                    y: { ticks: LABEL_TICKS, grid: { color: '#27344966' } }
                 }
             }
         });
@@ -1100,7 +1502,7 @@ const ProduccionV2Dashboard = (() => {
         charts.fam?.destroy();
         charts.fam = new Chart($('chartFamilia'), {
             type: 'bar',
-            data: { labels: pairs.map(p => p[0]), datasets: [{ label: 'Cantidad hecha', data: pairs.map(p => p[1]), backgroundColor: '#a78bfa' }] },
+            data: { labels: pairs.map(p => p[0]), datasets: [{ label: 'Cantidad hecha', data: pairs.map(p => p[1]), backgroundColor: COLORES.cantidad, borderColor: COLORES.cantidadBorde, borderWidth: 1 }] },
             options: {
                 responsive: true, maintainAspectRatio: false, indexAxis: 'y',
                 plugins: { legend: { display: false } },
@@ -1125,7 +1527,7 @@ const ProduccionV2Dashboard = (() => {
             type: 'doughnut',
             data: {
                 labels,
-                datasets: [{ data, backgroundColor: ['#22d3ee', '#f59e0b', '#94a3b8', '#10b981', '#a78bfa', '#f472b6'] }]
+                datasets: [{ data, backgroundColor: ['#60a5fa', '#1e40af', '#94a3b8', '#a78bfa', '#22d3ee', '#64748b'] }]
             },
             options: {
                 responsive: true, maintainAspectRatio: false,
@@ -1134,16 +1536,15 @@ const ProduccionV2Dashboard = (() => {
         });
     }
 
+    // Horas de paro reportadas; si no hay número, lo que se capturó (ej. "!").
+    function paroTexto(row) {
+        const horas = +row["Horas Paro Reportadas"];
+        return horas > 0 ? `${fmt(horas)} h` : row["Tiempo de Paro"];
+    }
+
     function fillTable(rows) {
         const tb = $('tabla').querySelector('tbody');
-        while (tb.firstChild) tb.removeChild(tb.firstChild);
-
-        function appendCell(tr, value, className) {
-            const td = document.createElement('td');
-            if (className) td.className = className;
-            td.textContent = value === null || value === undefined ? '' : String(value);
-            tr.appendChild(td);
-        }
+        clearChildren(tb);
 
         rows.slice(0, 500).forEach(r => {
             const efDia = +r["Eficiencia Dia"];
@@ -1152,43 +1553,41 @@ const ProduccionV2Dashboard = (() => {
             const estadoCls = (r.EstadoOT || '').toLowerCase() === 'cerrada' ? 'estado-cerrada' : 'estado-abierta';
 
             const tr = document.createElement('tr');
-            appendCell(tr, String(r.Fecha || '').slice(0, 10));
-            appendCell(tr, r.OT);
-            appendCell(tr, r.PosicionOT);
-            appendCell(tr, r.ItemID);
-            appendCell(tr, r.DescripcionItem);
-            appendCell(tr, r.UnidadMedida);
-            appendCell(tr, r.FamilyName);
-            appendCell(tr, r.TipoItem);
-            appendCell(tr, r.DescripcionRecurso);
-            appendCell(tr, normalizeTurno(r.Turno) || r.Turno);
-            appendCell(tr, r.Supervisor);
-            appendCell(tr, r["Motivo de Paro"]);
-            appendCell(tr, r["Tiempo de Paro"]);
-            appendCell(tr, r.EstadoOT, estadoCls);
-            appendCell(tr, fmt(r["Cantidad Planeada"]), 'num');
-            appendCell(tr, fmt(r["Cantidad Hecha"]), 'num');
-            appendCell(tr, fmt(r["Cantidad Real Turno"]), 'num');
-            appendCell(tr, fmt(r["Hora Plan"]), 'num');
-            appendCell(tr, fmt(r["Pieza*turnoPlan"]), 'num');
-            appendCell(tr, fmt(r["Hora Real Día"]), 'num');
-            appendCell(tr, fmt(r["Pieza*turnoReal"]), 'num');
-            appendCell(tr, isNaN(efDia) ? '' : fmt(efDia) + '%', `num ${cls}`.trim());
-            appendCell(tr, fmt(r["Hora Real Rango"]), 'num');
-            appendCell(tr, efRango != null ? fmt(efRango) + '%' : '', 'num');
-            appendCell(tr, fmt(r["Hora Real OT"]), 'num');
+            appendTextCell(tr, String(r.Fecha || '').slice(0, 10));
+            appendTextCell(tr, r.OT);
+            appendTextCell(tr, r.PosicionOT);
+            appendTextCell(tr, r.ItemID);
+            appendTextCell(tr, r.DescripcionItem);
+            appendTextCell(tr, r.UnidadMedida);
+            appendTextCell(tr, r.FamilyName);
+            appendTextCell(tr, r.TipoItem);
+            appendTextCell(tr, r.DescripcionRecurso);
+            const turnoCell = appendTextCell(tr, normalizeTurno(r.Turno) || r.Turno);
+            appendTextCell(tr, r.Supervisor);
+            appendTextCell(tr, r["Motivo de Paro"]);
+            appendTextCell(tr, paroTexto(r));
+            appendTextCell(tr, r.EstadoOT, estadoCls);
+            appendTextCell(tr, fmt(r["Cantidad Planeada"]), 'num');
+            appendTextCell(tr, fmt(r["Cantidad Hecha"]), 'num');
+            appendTextCell(tr, fmt(r["Cantidad Real Turno"]), 'num');
+            appendTextCell(tr, fmt(r["Hora Plan"]), 'num');
+            appendTextCell(tr, fmt(r["Pieza*turnoPlan"]), 'num');
+            appendTextCell(tr, fmt(r["Hora Real Día"]), 'num');
+            appendTextCell(tr, fmt(r["Pieza*turnoReal"]), 'num');
+            appendTextCell(tr, isNaN(efDia) ? '' : fmt(efDia) + '%', `num ${cls}`.trim());
+            appendTextCell(tr, fmt(r["Hora Real Rango"]), 'num');
+            appendTextCell(tr, efRango != null ? fmt(efRango) + '%' : '', 'num');
+            appendTextCell(tr, fmt(r["Hora Real OT"]), 'num');
+            if (turnosErrorKeys.has(claveTurno(r))) {
+                tr.className = 'row-error';
+                tr.title = 'Esta máquina suma más de 12 h (reales + paro) en este turno: error de digitación';
+                appendTag(turnoCell, '>12 h', 'tag tag-error');
+            }
             tb.appendChild(tr);
         });
 
         if (rows.length > 500) {
-            const tr = document.createElement('tr');
-            const td = document.createElement('td');
-            td.colSpan = 25;
-            td.style.textAlign = 'center';
-            td.style.color = '#94a3b8';
-            td.textContent = `Mostrando 500 de ${rows.length} filas`;
-            tr.appendChild(td);
-            tb.appendChild(tr);
+            appendMessageRow(tb, 25, `Mostrando 500 de ${rows.length} filas`);
         }
     }
 
@@ -1257,7 +1656,7 @@ const ProduccionV2Dashboard = (() => {
 
         return raw.filter(row => {
             if (items.size && !items.has(row.ItemID)) return false;
-            if (resources.size && !resources.has(resourceValue(row))) return false;
+            if (resources.size && !resources.has(machineValue(row))) return false;
             if (families.size && !families.has(row.FamilyName)) return false;
             if (types.size && !types.has(row.TipoItem)) return false;
             if (plants.size && !plants.has(plantaFromRecurso(row))) return false;
@@ -1280,8 +1679,8 @@ const ProduccionV2Dashboard = (() => {
                     ? `${row.ItemID} — ${row.DescripcionItem}`
                     : row.ItemID);
             }
-            const resource = resourceValue(row);
-            if (resource !== '—') resources.set(resource, resourceLabel(row));
+            const resource = machineValue(row);
+            if (resource !== '—') resources.set(resource, machineLabel(row));
             if (row.FamilyName) families.add(row.FamilyName);
             if (row.TipoItem) types.add(row.TipoItem);
             const plant = plantaFromRecurso(row);
@@ -1379,14 +1778,27 @@ const ProduccionV2Dashboard = (() => {
         const container = $('cmpKpiGrid');
         if (!container) return;
 
+        const oeePct = kpis => kpis.oee.oee === null ? null : kpis.oee.oee * 100;
+        const oeeSub = kpis => kpis.oee.oee === null
+            ? ''
+            : `Disp. ${fmtPct(kpis.oee.disponibilidad * 100)} · Rend. ${fmtPct(kpis.oee.rendimiento * 100)}`;
+        const hoursMetric = (label, pctField, hoursField, className) => ({
+            label, className, pct: true,
+            a: kpisA[pctField], b: kpisB[pctField],
+            subA: `${fmt(kpisA[hoursField])} h`, subB: `${fmt(kpisB[hoursField])} h`
+        });
         const metrics = [
-            { label: 'Horas Real (% capacidad)', a: kpisA.pctUtil, b: kpisB.pctUtil, pct: true, subA: `${fmt(kpisA.sumReal)} h · ${kpisA.numRegistros} reg.`, subB: `${fmt(kpisB.sumReal)} h · ${kpisB.numRegistros} reg.` },
-            { label: 'Horas Plan (% capacidad)', a: kpisA.pctPlanCap, b: kpisB.pctPlanCap, pct: true, subA: `${fmt(kpisA.sumPlan)} h`, subB: `${fmt(kpisB.sumPlan)} h` },
-            { label: 'Horas Paro (% capacidad)', a: kpisA.pctParoCap, b: kpisB.pctParoCap, pct: true, className: 'cmp-row-paro', subA: `${fmt(kpisA.sumParo)} h`, subB: `${fmt(kpisB.sumParo)} h` },
-            { label: 'Horas Disponible / sin registrar (%)', a: kpisA.pctDispCap, b: kpisB.pctDispCap, pct: true, subA: `${fmt(kpisA.sumDisponible)} h`, subB: `${fmt(kpisB.sumDisponible)} h` },
+            { label: 'OEE preliminar', a: oeePct(kpisA), b: oeePct(kpisB), pct: true, subA: oeeSub(kpisA), subB: oeeSub(kpisB) },
+            hoursMetric('Horas Reales (% capacidad)', 'pctUtil', 'sumReal'),
+            hoursMetric('Paro reportado (% capacidad)', 'pctParoCap', 'sumParo', 'cmp-row-paro'),
+            hoursMetric('Sin reportar (% capacidad)', 'pctSinRepCap', 'sumSinReportar'),
+            hoursMetric('Disponible sin programar (% capacidad)', 'pctDispCap', 'sumDisponible'),
+            { label: 'Turnos con error de digitación', a: kpisA.turnosError, b: kpisB.turnosError, pct: false, subA: `${fmt(kpisA.sumExceso)} h de exceso`, subB: `${fmt(kpisB.sumExceso)} h de exceso` },
+            hoursMetric('Horas Plan (% capacidad)', 'pctPlanCap', 'sumPlan'),
             { label: 'Cant. Producida', a: kpisA.sumCant, b: kpisB.sumCant, pct: false },
             { label: 'Cambios de Molde', a: kpisA.cambiosTotal, b: kpisB.cambiosTotal, pct: false, subA: `${kpisA.cambiosRecursos} recurso(s)`, subB: `${kpisB.cambiosRecursos} recurso(s)` }
         ];
+
         const formatValue = (value, isPercentage) =>
             value === null || value === undefined || isNaN(value)
                 ? '—'
@@ -1486,9 +1898,9 @@ const ProduccionV2Dashboard = (() => {
         $('cmpTitleB').textContent = `Tendencia — ${titleB}`;
         const bucket = $('bucketCmp').value;
         buildTrendChart('chartTrendA', 'trendA',
-            computeTrendSeries(rowsA, fromA, toA, bucket, cambiosA), getAccent());
+            computeTrendSeries(rowsA, fromA, toA, bucket, cambiosA));
         buildTrendChart('chartTrendB', 'trendB',
-            computeTrendSeries(rowsB, fromB, toB, bucket, cambiosB), '#a78bfa');
+            computeTrendSeries(rowsB, fromB, toB, bucket, cambiosB));
     }
 
     function runCompareRange() {
@@ -1589,7 +2001,11 @@ const ProduccionV2Dashboard = (() => {
             'Turno': spreadsheetText(normalizeTurno(row.Turno) || row.Turno),
             'Supervisor': spreadsheetText(row.Supervisor),
             'Motivo Paro': spreadsheetText(row["Motivo de Paro"]),
-            'Tiempo Paro': row["Tiempo de Paro"] ?? '',
+            'Tiempo Paro': spreadsheetText(row["Tiempo de Paro"]),
+            'Paro (h)': row["Horas Paro Reportadas"] === null ||
+                row["Horas Paro Reportadas"] === undefined
+                ? ''
+                : Number(row["Horas Paro Reportadas"]),
             'Estado OT': spreadsheetText(row.EstadoOT),
             'Cant.Plan': Number(row["Cantidad Planeada"]) || 0,
             'Cant.Hecha': Number(row["Cantidad Hecha"]) || 0,
@@ -1666,6 +2082,7 @@ const ProduccionV2Dashboard = (() => {
             selectedSummary('mselFamilia', 'Familia'),
             selectedSummary('mselTipo', 'Categoría'),
             selectedSummary('mselPlanta', 'Planta'),
+            selectedSummary('mselTipoRecurso', 'Tipo de recurso'),
             $('filEstado') && $('filEstado').value ? `Estado OT: ${$('filEstado').value}` : null
         ].filter(Boolean);
         summary.textContent = `Dashboard de Producción v2 — generado ${stamp} — ${parts.join(' · ')}`;
@@ -1680,6 +2097,7 @@ const ProduccionV2Dashboard = (() => {
         raw = (Array.isArray(rows) ? rows : []).map(r => (
             r && r.Fecha !== undefined ? { ...r, Fecha: normalizeFechaToISO(r.Fecha) } : r
         ));
+        setResourceDescriptions(raw);
         initDateRangeIfEmpty();
         populateFilterOptions();
         populateCompareFilterOptions();
@@ -1760,8 +2178,17 @@ const ProduccionV2Dashboard = (() => {
             normalizeTurno,
             computeCambiosDeMolde,
             apportionPlanPorDia,
-            computeHorasPorTurno,
-            desglosarDiaRecurso,
+            infoRecurso,
+            machineValue,
+            machineLabel,
+            setResourceDescriptions,
+            aggregateShiftQuantity,
+            computeTurnos,
+            desglosarDias,
+            computeOee,
+            computeHorasPorMaquina,
+            computeUtilizacion,
+            paroTexto,
             enumerarDias,
             computeMotivoParoDist,
             computeKpisData,

@@ -39,11 +39,11 @@
     --accent2: #111111;
 }
 [data-empresa="ESCOCESA"] {
-    --bg: #170a0a;
-    --panel: #271313;
-    --panel2: #351919;
-    --border: #4a2323;
-    --muted: #c9a3a3;
+    --bg: #0a1220;
+    --panel: #111d33;
+    --panel2: #182847;
+    --border: #2a3d63;
+    --muted: #a9b8d6;
     --accent: #d13239;
     --accent2: #f0a83c;
 }
@@ -360,10 +360,6 @@ th.grp-start {
     border-left: 2px solid var(--border);
 }
 
-.kpi .value.kpi-paro {
-    color: var(--bad);
-}
-
 /* Navegación y modos de la vista comparativa. */
 .tab-nav,
 .cmp-mode-toggle {
@@ -452,7 +448,7 @@ th.grp-start {
 }
 
 .cmp-table tr.cmp-row-paro td:not(:first-child):not(:last-child) {
-    color: var(--bad);
+    color: #facc15;
     font-weight: 600;
 }
 
@@ -672,3 +668,106 @@ th.grp-start {
         margin-left: 0;
     }
 }
+
+/* ---- 18/12/2026: nuevas tarjetas y error de digitación ---- */
+.kpi .value.eff-good {
+    color: var(--good);
+}
+.kpi .value.kpi-error, td.kpi-error {
+    color: #ef4444;
+}
+.kpi .value.kpi-sinrep {
+    color: #fb923c;
+}
+.kpi .value.kpi-oee {
+    color: #38bdf8;
+}
+.kpi.kpi-oee-card {
+    border-color: #38bdf866;
+}
+#tabla tbody tr.row-error td {
+    background: #ef44441f;
+}
+.tag {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 10px;
+    line-height: 16px;
+    background: #334155;
+    color: #e2e8f0;
+    vertical-align: middle;
+}
+.tag.tag-error {
+    background: #ef4444;
+    color: #fff;
+}
+.errores-wrap {
+    max-height: 280px;
+    overflow: auto;
+}
+.tabla-errores {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+.tabla-errores th, .tabla-errores td {
+    padding: 4px 8px;
+    border-bottom: 1px solid #27344966;
+    text-align: left;
+}
+.tabla-errores th.num, .tabla-errores td.num {
+    text-align: right;
+}
+
+/* Tarjeta plegable "Turnos con error de digitación" — 18/12/2026 */
+.card-collapse > summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    list-style: none;
+}
+.card-collapse > summary::-webkit-details-marker { display: none; }
+.card-collapse > summary::before {
+    content: '▸';
+    color: #94a3b8;
+    transition: transform .15s;
+}
+.card-collapse[open] > summary::before { transform: rotate(90deg); }
+.card-collapse > summary h3 { margin: 0; }
+.card-collapse[open] > summary { margin-bottom: 10px; }
+.collapse-count {
+    margin-left: auto;
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 10px;
+    background: #334155;
+    color: #e2e8f0;
+    white-space: nowrap;
+}
+.collapse-count.has-errors { background: #ef4444; color: #fff; }
+@media print {
+    .card-collapse > summary::before { content: ''; }
+    .errores-wrap { max-height: none; overflow: visible; }
+}
+
+/* Paro reportado: amarillo con franjas negras (cinta de emergencia) — 18/12/2026 */
+.kpi .value.kpi-paro {
+    color: #facc15;
+}
+.kpi:has(.kpi-paro) {
+    position: relative;
+    overflow: hidden;
+}
+.kpi:has(.kpi-paro)::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 6px;
+    background: repeating-linear-gradient(-45deg, #facc15 0 8px, #111 8px 16px);
+}
+
+/* Colores por categoría, iguales en todo el dashboard (18/12/2026) */
+.kpi .value.kpi-real { color: #22c55e; }
+.kpi .value.kpi-cant { color: #60a5fa; }

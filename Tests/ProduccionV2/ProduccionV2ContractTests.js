@@ -62,6 +62,8 @@ assert.strictEqual(
     'AS "Supervisor"',
     'AS "Motivo de Paro"',
     'AS "Tiempo de Paro"',
+    'AS "Horas Paro Reportadas"',
+    'AS "Registros Sin Tiempo Paro"',
     'AS "Cantidad Real Día"',
     'AS "Cantidad Real Turno"',
     'AS "Cantidad Real Rango"',
@@ -71,6 +73,15 @@ assert.strictEqual(
 assert(sql.includes('A."UDF1"') && sql.includes('A."UDF2"') &&
        sql.includes('A."UDF3"') && sql.includes('A."UDF4"'),
     "El SQL debe mapear supervisor, turno y datos de paro desde BEAS_ARBZEIT.");
+assert.strictEqual((sql.match(/TRIM\(A\."UDF4"\) LIKE_REGEXPR/g) || []).length, 2,
+    "El paro solo debe sumarse cuando UDF4 es numérico; lo demás se cuenta aparte.");
+assert(sql.includes('D."ParoMinTurno" / 60.0'),
+    "El paro se captura en minutos y debe exponerse en horas.");
+assert(/DIAS_OT AS\s*\([\s\S]*?FROM INGRESOS_DIA\s+UNION\s+SELECT[\s\S]*?FROM HORAS_DIA/.test(sql) &&
+       sql.includes('INNER JOIN DIAS_OT K'),
+    "Los turnos con horas pero sin ingreso en IGN1 también deben aparecer.");
+assert(!/TRAPLATZ"\s*\/\s*24/.test(sql),
+    "La preparación (TRAPLATZ) está en horas y no debe dividirse entre 24.");
 assert(sql.includes('SUM(A."MENGE_GUT") AS "CantidadRealTurno"'),
     "La cantidad del turno debe salir de las confirmaciones BEAS_ARBZEIT.MENGE_GUT.");
 assert(!/11\s+AS\s+"HorasTurno"/.test(sql),
@@ -99,9 +110,11 @@ assert.strictEqual((view.match(/<th\b[^>]*data-key=/g) || []).length, 25,
     "La tabla por turnos debe contener sus 25 columnas ordenables.");
 [
     "Producto", "Recurso", "Familia", "Categoría", "Planta", "Estado OT",
-    "Horas Disponible / sin registrar", "Cambios de Molde",
+    "Tipo de recurso", "OEE (preliminar)", "Paro reportado", "Sin reportar",
+    "Disponible (sin programar)", "Error digitación (&gt; 12 h)", "Cambios de Molde",
+    "Turnos con error de digitación",
     'data-key="Turno"', 'data-key="Supervisor"',
-    'data-key="Motivo de Paro"', 'data-key="Tiempo de Paro"',
+    'data-key="Motivo de Paro"', 'data-key="Horas Paro Reportadas"',
     'data-key="Cantidad Real Turno"', "P/Hr Plan", "P/Hr Real",
     'class="th-group"',
     "Cantidad producida en el tiempo", "Distribución de Motivos de Paro",
@@ -123,6 +136,8 @@ referencedIds.forEach(id => assert(viewIds.has(id),
 assert(css.includes("thead tr:nth-child(2) th") &&
        css.includes("th.th-group") &&
        css.includes(".kpi .value.kpi-paro") &&
+       css.includes(".kpi .value.kpi-oee") &&
+       css.includes("tr.row-error") &&
        css.includes(".cmp-table") &&
        css.includes("@media print"),
     "Los estilos deben soportar encabezados, comparación, KPI de paro e impresión.");
@@ -134,9 +149,9 @@ assert(fillStart >= 0 && fillEnd > fillStart,
 const fillTable = javascript.substring(fillStart, fillEnd);
 assert(!fillTable.includes("innerHTML"),
     "La tabla no debe insertar valores SAP mediante innerHTML.");
-assert(fillTable.includes("textContent"),
+assert(/function appendTextCell\([\s\S]*?cell\.textContent = /.test(javascript),
     "La tabla debe insertar valores SAP como texto.");
-assert.strictEqual((fillTable.match(/^\s+appendCell\(tr,/gm) || []).length, 25,
+assert.strictEqual((fillTable.match(/appendTextCell\(tr,/g) || []).length, 25,
     "El cuerpo de la tabla debe renderizar una celda por cada uno de sus 25 encabezados.");
 assert(!javascript.includes("innerHTML"),
     "Los datos SAP y títulos comparativos no deben insertarse mediante innerHTML.");
@@ -149,8 +164,11 @@ assert(javascript.includes("'Cant.Real Turno'") &&
 [
     "computeCambiosDeMolde",
     "apportionPlanPorDia",
-    "computeHorasPorTurno",
-    "desglosarDiaRecurso",
+    "computeTurnos",
+    "desglosarDias",
+    "computeOee",
+    "RECURSO_CONFIG",
+    "renderErrores",
     "enumerarDias",
     "plantaFromRecurso",
     "computeMotivoParoDist",

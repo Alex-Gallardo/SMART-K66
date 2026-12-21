@@ -119,6 +119,15 @@ HORAS_DIA AS
         MAX(A."UDF1") AS "Supervisor",
         MAX(A."UDF3") AS "MotivoParoCodigo",
         MAX(A."UDF4") AS "TiempoParo",
+        -- UDF4 se captura en MINUTOS y como texto libre. Se suma por turno;
+        -- lo que no es número ("!", vacío, texto) vale 0 y se cuenta aparte.
+        -- El patrón evita el signo de interrogación, reservado en ODBC para
+        -- los dos parámetros de fecha.
+        SUM(CASE WHEN TRIM(A."UDF4") LIKE_REGEXPR '^[0-9]+$|^[0-9]+[.,][0-9]+$'
+                 THEN TO_DECIMAL(REPLACE(TRIM(A."UDF4"), ',', '.'), 12, 2)
+                 ELSE 0 END) AS "ParoMinTurno",
+        SUM(CASE WHEN TRIM(A."UDF4") LIKE_REGEXPR '^[0-9]+$|^[0-9]+[.,][0-9]+$'
+                 THEN 0 ELSE 1 END) AS "FilasSinParo",
         SUM(A."ZEIT") / 60.0 AS "HoraRealDia",
         SUM(A."MENGE_GUT") AS "CantidadRealTurno"
     FROM "BEAS_ARBZEIT" A
@@ -185,7 +194,9 @@ PLAN_OT AS
                         (T3."MENGE_VERBRAUCH" * T0."TEAPLATZ")
                         / T0."MENGE_JE",
                     2)
-                    + T0."TRAPLATZ" / 24
+                    -- TRAPLATZ (preparación del ruteo) está en HORAS: no se
+                    -- divide entre 24 (confirmado por Luigi, 29/09/2026).
+                    + T0."TRAPLATZ"
             END
         ) AS "HoraPlan"
 
@@ -203,17 +214,28 @@ PLAN_OT AS
         T0."APLATZ_ID"
 ),
 
+-- Cada OT + posición + fecha con ingreso (IGN1) O con horas (BEAS_ARBZEIT).
+-- Permite ver turnos con horas o paro aunque no tengan producción ingresada
+-- (paro total, arranques, pruebas).
+DIAS_OT AS
+(
+    SELECT "OT", "PosicionOT", "FechaIngreso" AS "Fecha" FROM INGRESOS_DIA
+    UNION
+    SELECT "OT", "PosicionOT", "Fecha" FROM HORAS_DIA
+),
+
 DETALLE AS
 (
     SELECT
-        I."FechaIngreso" AS "Fecha",
+        K."Fecha" AS "Fecha",
 
         T0."BELNR_ID"  AS "OT",
         T0."BELPOS_ID" AS "PosicionOT",
 
-        I."ItemID",
-        I."DescripcionItem",
-        I."UnidadMedida",
+        -- Sin ingreso ese día, el artículo sale de la posición planificada.
+        COALESCE(I."ItemID", POSI."ItemCode")             AS "ItemID",
+        COALESCE(I."DescripcionItem", OITM_D."ItemName")  AS "DescripcionItem",
+        COALESCE(I."UnidadMedida", OITM_D."InvntryUom")   AS "UnidadMedida",
 
         T0."APLATZ_ID" AS "CodigoRecurso",
         R."BEZ"        AS "DescripcionRecurso",
@@ -222,6 +244,8 @@ DETALLE AS
         MAX(HD."Supervisor")         AS "Supervisor",
         MAX(HD."MotivoParoCodigo")   AS "MotivoParoCodigo",
         MAX(HD."TiempoParo")         AS "TiempoParo",
+        MAX(HD."ParoMinTurno")       AS "ParoMinTurno",
+        MAX(HD."FilasSinParo")       AS "FilasSinParo",
 
         MAX(P."CantidadPlanificada") AS "CantidadPlaneada",
 
@@ -242,14 +266,26 @@ DETALLE AS
 
     FROM "BEAS_FTAPL" T0
 
-    INNER JOIN INGRESOS_DIA I
-        ON I."OT" = T0."BELNR_ID"
-       AND I."PosicionOT" = T0."BELPOS_ID"
+    INNER JOIN DIAS_OT K
+        ON K."OT" = T0."BELNR_ID"
+       AND K."PosicionOT" = T0."BELPOS_ID"
+
+    LEFT JOIN INGRESOS_DIA I
+        ON I."OT" = K."OT"
+       AND I."PosicionOT" = K."PosicionOT"
+       AND I."FechaIngreso" = K."Fecha"
 
     LEFT JOIN INGRESOS_DIA IDR
-        ON IDR."OT" = T0."BELNR_ID"
-       AND IDR."PosicionOT" = T0."BELPOS_ID"
-       AND IDR."FechaIngreso" = I."FechaIngreso"
+        ON IDR."OT" = K."OT"
+       AND IDR."PosicionOT" = K."PosicionOT"
+       AND IDR."FechaIngreso" = K."Fecha"
+
+    LEFT JOIN "BEAS_FTPOS" POSI
+        ON POSI."BELNR_ID" = T0."BELNR_ID"
+       AND POSI."BELPOS_ID" = T0."BELPOS_ID"
+
+    LEFT JOIN "OITM" OITM_D
+        ON OITM_D."ItemCode" = POSI."ItemCode"
 
     LEFT JOIN INGRESOS_RANGO IR
         ON IR."OT" = T0."BELNR_ID"
@@ -263,7 +299,7 @@ DETALLE AS
         ON HD."OT" = T0."BELNR_ID"
        AND HD."PosicionOT" = T0."BELPOS_ID"
        AND HD."POS_ID" = T0."POS_ID"
-       AND HD."Fecha" = I."FechaIngreso"
+       AND HD."Fecha" = K."Fecha"
 
     LEFT JOIN HORAS_RANGO HR
         ON HR."OT" = T0."BELNR_ID"
@@ -286,12 +322,12 @@ DETALLE AS
     WHERE COALESCE(T0."AKTIV",'J') = 'J'
 
     GROUP BY
-        I."FechaIngreso",
+        K."Fecha",
         T0."BELNR_ID",
         T0."BELPOS_ID",
-        I."ItemID",
-        I."DescripcionItem",
-        I."UnidadMedida",
+        COALESCE(I."ItemID", POSI."ItemCode"),
+        COALESCE(I."DescripcionItem", OITM_D."ItemName"),
+        COALESCE(I."UnidadMedida", OITM_D."InvntryUom"),
         T0."APLATZ_ID",
         R."BEZ",
         HD."TurnoCodigo"
@@ -315,6 +351,8 @@ SELECT
     D."Supervisor"       AS "Supervisor",
     D."MotivoParoCodigo" AS "Motivo de Paro",
     D."TiempoParo"       AS "Tiempo de Paro",
+    ROUND(D."ParoMinTurno" / 60.0, 2) AS "Horas Paro Reportadas",
+    D."FilasSinParo"     AS "Registros Sin Tiempo Paro",
 
     -- Familia — OITM.ItmsGrpCod -> OITB.ItmsGrpNam. CONFIRMADO poblado y con
     -- sentido en esta instalación (Luigi corrió la consulta de verificación:

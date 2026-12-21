@@ -146,38 +146,127 @@ const shiftedQuantity = core.aggregateDailyQuantity(
 assert.strictEqual(shiftedQuantity.total, 100,
     "La cantidad diaria repetida en Día y Noche debe contarse una sola vez.");
 
-const turnoHours = core.computeHorasPorTurno(shiftRows);
-assert.strictEqual(turnoHours.horasPorTurno["2026-09-01|Dia|R1"], 8);
-assert.strictEqual(turnoHours.horasPorTurno["2026-09-01|Noche|R1"], 4);
+const shiftInfo = core.computeTurnos(shiftRows, false);
+const breakdown = (fecha, info) => core.desglosarDias([fecha], info);
+const shift = (info, key) => info.turnos.get(key);
 
-assert.deepStrictEqual(
-    core.desglosarDiaRecurso(
-        "2026-09-01", "R1",
-        turnoHours.horasPorTurno,
-        turnoHours.turnosConFila),
-    { real: 12, paro: 12, disponible: 0 },
-    "Dos turnos confirmados deben separar horas reales y faltante como paro.");
-assert.deepStrictEqual(
-    core.desglosarDiaRecurso(
-        "2026-09-01", "R2",
-        turnoHours.horasPorTurno,
-        turnoHours.turnosConFila),
-    { real: 9, paro: 3, disponible: 12 },
-    "Un turno ausente debe quedar disponible, no sumarse como paro.");
-assert.deepStrictEqual(
-    core.desglosarDiaRecurso(
-        "2026-09-03", "R1",
-        turnoHours.horasPorTurno,
-        turnoHours.turnosConFila),
-    { real: 0, paro: 0, disponible: 24 },
+assert.strictEqual(shift(shiftInfo, "2026-09-01|Dia|R1").real, 8);
+assert.strictEqual(shift(shiftInfo, "2026-09-01|Noche|R1").sinReportar, 8,
+    "Las horas que faltan para 12 h sin paro reportado son Sin reportar, no Paro.");
+assert.deepStrictEqual(breakdown("2026-09-01", shiftInfo), {
+    real: 21, realReportado: 21, paro: 0, sinReportar: 15, disponible: 12,
+    exceso: 0, turnosError: 0, turnosConReporte: 3
+}, "Un turno ausente debe quedar disponible, no sumarse como sin reportar.");
+assert.deepStrictEqual(breakdown("2026-09-02", shiftInfo), {
+    real: 24, realReportado: 26, paro: 0, sinReportar: 0, disponible: 24,
+    exceso: 2, turnosError: 1, turnosConReporte: 2
+}, "El exceso sobre 12 h debe ir solo a Error digitación.");
+assert.strictEqual(breakdown("2026-09-03", shiftInfo).disponible, 48,
     "Un día sin confirmaciones debe quedar completamente disponible.");
-assert.deepStrictEqual(
-    core.desglosarDiaRecurso(
-        "2026-09-02", "R1",
-        turnoHours.horasPorTurno,
-        turnoHours.turnosConFila),
-    { real: 26, paro: 0, disponible: 0 },
-    "Una anomalía superior a 12 horas no debe producir paro negativo.");
+
+const baseRow = {
+    Fecha: "2026-12-01", Turno: "1", OT: 1, PosicionOT: 1, ItemID: "A",
+    "Cantidad Planeada": 100, "Hora Plan": 10
+};
+const machineRow = (code, description, values) => ({
+    ...baseRow, CodigoRecurso: code, DescripcionRecurso: description, ...values
+});
+
+const withStop = core.computeTurnos([
+    machineRow("X1", "PP FORMADORA", {
+        "Hora Real Día": 7, "Horas Paro Reportadas": 2, "Registros Sin Tiempo Paro": 0
+    }),
+    machineRow("X1", "PP FORMADORA", {
+        PosicionOT: 2, "Hora Real Día": 1, "Horas Paro Reportadas": 0,
+        "Registros Sin Tiempo Paro": 3
+    })
+], false).turnos.get("2026-12-01|Dia|X1");
+assert.strictEqual(withStop.real, 8);
+assert.strictEqual(withStop.paro, 2);
+assert.strictEqual(withStop.sinReportar, 2);
+assert.strictEqual(withStop.filasSinParo, 1,
+    "Los registros sin tiempo de paro no pueden superar el total de registros.");
+
+const stopOverflow = core.computeTurnos([
+    machineRow("X1", "PP FORMADORA", { "Hora Real Día": 10, "Horas Paro Reportadas": 5 })
+], false).turnos.get("2026-12-01|Dia|X1");
+assert.strictEqual(stopOverflow.error, true);
+assert.strictEqual(stopOverflow.exceso, 3);
+assert.strictEqual(stopOverflow.realCap + stopOverflow.paroCap, 12,
+    "Reales y paro no deben sumar más de las 12 h del turno.");
+
+// Máquinas agrupadas y en paralelo.
+const injectorRows = [
+    machineRow("PCMQ0016", "PC INYECTORA 01", { ItemID: "M1", "Hora Real Día": 10, "Cantidad Real Turno": 50 }),
+    machineRow("pcmq0017", "PC INYECTORA 01 IB15", {
+        PosicionOT: 2, ItemID: "M2", "Hora Real Día": 11, "Cantidad Real Turno": 60
+    })
+];
+core.setResourceDescriptions(injectorRows);
+assert.strictEqual(core.machineValue(injectorRows[1]), "PCMQ0016");
+assert.strictEqual(core.machineLabel(injectorRows[1]), "PCMQ0016 — PC INYECTORA 01 (agrupada)");
+const injector = core.computeTurnos(injectorRows, false);
+assert.strictEqual(injector.maquinas.size, 1);
+assert.strictEqual(injector.turnos.get("2026-12-01|Dia|PCMQ0016").real, 11,
+    "En paralelo las horas del turno son la mayor de sus posiciones.");
+assert.deepStrictEqual(core.aggregateShiftQuantity(injectorRows),
+    { "PCMQ0016 — PC INYECTORA 01 (agrupada)": 110 });
+assert.deepStrictEqual(core.computeHorasPorMaquina(injectorRows),
+    { "PCMQ0016 — PC INYECTORA 01 (agrupada)": 11 });
+assert.deepStrictEqual(core.computeUtilizacion(injectorRows),
+    [["PCMQ0016 — PC INYECTORA 01 (agrupada)", 45.8]],
+    "La utilización no debe pasar de 100% por sumar moldes en paralelo.");
+
+const parentOnly = core.computeTurnos([
+    injectorRows[0], { ...injectorRows[0], PosicionOT: 3 }
+], false).turnos.get("2026-12-01|Dia|PCMQ0016");
+assert.strictEqual(parentOnly.error, false,
+    "Dos posiciones simultáneas del código principal no son un error de digitación.");
+assert.strictEqual(parentOnly.real, 10);
+
+const parallelDays = ["2026-12-01", "2026-12-02", "2026-12-03"].flatMap(Fecha =>
+    injectorRows.map(row => ({ ...row, Fecha })));
+assert.strictEqual(core.computeCambiosDeMolde(parallelDays).total, 0,
+    "Dos moldes corriendo a la vez no son un cambio de molde.");
+const groupedSequence = core.computeCambiosDeMolde([
+    machineRow("PCMQ0070", "PC TERMOFORMADORA V1", { ItemID: "A" }),
+    machineRow("PCMQ0072", "PC TERMOFORMADORA Y BORDEADORA V1", { ItemID: "B", Turno: "2" })
+]);
+assert.strictEqual(groupedSequence.total, 1,
+    "Dos códigos de la misma máquina no paralela comparten la secuencia de productos.");
+
+// Tipos de recurso: los procesos manuales quedan fuera salvo que se pidan.
+assert.strictEqual(core.infoRecurso({ CodigoRecurso: "ARMADO" }).tipo, "Proceso manual");
+assert.strictEqual(core.infoRecurso({ CodigoRecurso: "Z", DescripcionRecurso: "PC MOLINO 01" }).tipo, "Auxiliar");
+assert.strictEqual(core.infoRecurso({ CodigoRecurso: "Z", DescripcionRecurso: "PC EXTRUSORA 01" }).tipo, "Máquina");
+const manualRows = [machineRow("PCMQ0068", "PC ARMADO", { "Hora Real Día": 8 })];
+assert.strictEqual(core.computeTurnos(manualRows, false).maquinas.size, 0);
+assert.strictEqual(core.computeTurnos(manualRows, true).maquinas.size, 1);
+
+// Horas sin turno válido: no entran al turno, pero no se pierden en la gráfica.
+assert.deepStrictEqual(core.computeHorasPorMaquina([
+    machineRow("X1", "PP FORMADORA", { Turno: null, "Hora Real Día": 5 }),
+    machineRow("X1", "PP FORMADORA", { "Hora Real Día": 4 })
+]), { "X1 — PP FORMADORA": 9 });
+
+// OEE: 5.5 h de 11 h × 80% de rendimiento.
+const oeeRows = [machineRow("X1", "PP FORMADORA", { "Hora Real Día": 5.5, "Cantidad Real Turno": 44 })];
+const oee = core.computeOee(core.computeTurnos(oeeRows, false));
+assert(Math.abs(oee.disponibilidad - 0.5) < 1e-9);
+assert(Math.abs(oee.rendimiento - 0.8) < 1e-9);
+assert(Math.abs(oee.oee - 0.4) < 1e-9);
+const fastOee = core.computeOee(core.computeTurnos(
+    [{ ...oeeRows[0], "Cantidad Real Turno": 200 }], false));
+assert.strictEqual(fastOee.rendimiento, 1, "El rendimiento se limita a 100% por turno.");
+assert.strictEqual(fastOee.sospechosos, 1);
+const errorOee = core.computeOee(core.computeTurnos(
+    [{ ...oeeRows[0], "Hora Real Día": 15 }], false));
+assert.strictEqual(errorOee.excluidos, 1);
+assert.strictEqual(errorOee.oee, null, "Un turno con error de digitación no entra al OEE.");
+
+assert.strictEqual(core.paroTexto({ "Horas Paro Reportadas": 1.5, "Tiempo de Paro": "90" }), "1.5 h");
+assert.strictEqual(core.paroTexto({ "Horas Paro Reportadas": 0, "Tiempo de Paro": "!" }), "!");
+core.setResourceDescriptions([]);
 
 assert.deepStrictEqual(core.apportionPlanPorDia(shiftRows), {
     "2026-09-01": 16,
@@ -230,8 +319,16 @@ assert.strictEqual(oneDayKpis.sumPlan, 20,
     "El plan repetido por turno debe contarse una vez por OT/posición/recurso.");
 assert.strictEqual(oneDayKpis.sumCant, 100,
     "La comparación debe usar la cantidad diaria desduplicada, no Cantidad Hecha repetida.");
-assert.strictEqual(oneDayKpis.sumParo, 12);
+assert.strictEqual(oneDayKpis.sumParo, 0);
+assert.strictEqual(oneDayKpis.sumSinReportar, 12);
 assert.strictEqual(oneDayKpis.sumDisponible, 0);
+
+const twoResourceKpis = core.computeKpisData([
+    { ...shiftRows[0], CodigoRecurso: "R1" },
+    { ...shiftRows[0], CodigoRecurso: "R9" }
+], "2026-09-01", "2026-09-01", null);
+assert.strictEqual(twoResourceKpis.sumCant, 100,
+    "Una OT que pasa por dos recursos no debe duplicar la cantidad producida.");
 assert.strictEqual(oneDayKpis.capacidadTotal, 24);
 
 const trend = core.computeTrendSeries(
@@ -240,11 +337,17 @@ const trend = core.computeTrendSeries(
     "2026-09-02",
     "day",
     cambios);
-assert.deepStrictEqual(trend.real, [21, 26]);
+assert.deepStrictEqual(trend.real, [21, 24]);
 assert.deepStrictEqual(trend.plan, [16, 10]);
-assert.deepStrictEqual(trend.paro, [15, 0]);
+assert.deepStrictEqual(trend.paro, [0, 0]);
+assert.deepStrictEqual(trend.sinReportar, [15, 0]);
+assert.deepStrictEqual(trend.exceso, [0, 2]);
 assert.deepStrictEqual(trend.disponible, [12, 24]);
 assert.deepStrictEqual(trend.capacidad, [48, 48]);
+trend.keys.forEach((key, i) => assert.strictEqual(
+    trend.real[i] + trend.paro[i] + trend.sinReportar[i] + trend.disponible[i],
+    trend.capacidad[i],
+    "Las categorías de horas deben sumar la capacidad de " + key));
 assert.deepStrictEqual(trend.keys, ["2026-09-01", "2026-09-02"]);
 
 const monthlyTrend = core.computeTrendSeries(
@@ -254,7 +357,7 @@ const monthlyTrend = core.computeTrendSeries(
     "month",
     cambios);
 assert.deepStrictEqual(monthlyTrend.keys, ["2026-09"]);
-assert.deepStrictEqual(monthlyTrend.real, [47]);
+assert.deepStrictEqual(monthlyTrend.real, [45]);
 assert.deepStrictEqual(monthlyTrend.capacidad, [96]);
 
 assert.strictEqual(
@@ -287,6 +390,8 @@ const exported = core.buildExportRows([
         PosicionOT: 2,
         DescripcionItem: "=CMD()",
         Turno: "1",
+        "Tiempo de Paro": "90",
+        "Horas Paro Reportadas": 1.5,
         "Cantidad Real Turno": 108,
         "Pieza*turnoPlan": 12.5,
         "Pieza*turnoReal": 9.82,
@@ -300,8 +405,11 @@ const exported = core.buildExportRows([
         "Cantidad Real Turno": null
     }
 ]);
-assert.strictEqual(Object.keys(exported[0]).length, 25,
-    "Excel debe conservar las 25 columnas del detalle.");
+assert.strictEqual(Object.keys(exported[0]).length, 26,
+    "Excel debe incluir las 25 columnas del detalle y las horas de paro.");
+assert.strictEqual(exported[0]["Paro (h)"], 1.5);
+assert.strictEqual(exported[1]["Paro (h)"], "",
+    "Sin confirmación en BEAS el paro debe quedar vacío, no en cero.");
 assert.strictEqual(exported[0].Fecha, "2026-09-14");
 assert.strictEqual(exported[0].Turno, "Dia");
 assert.strictEqual(exported[0]["Cant.Real Turno"], 108);

@@ -8,6 +8,7 @@ db.exec("CREATE TABLE DUMMY (one INTEGER); INSERT INTO DUMMY VALUES (1);");
 db.function("MONTH",d=>Number(String(d).slice(5,7)));
 db.function("ADD_YEARS",(d,n)=>String(Number(String(d).slice(0,4))+Number(n))+String(d).slice(4));
 db.function("TO_NVARCHAR",d=>d==null?null:String(d));
+db.function("TO_NVARCHAR",(d,format)=>format==="YYYY-MM"?String(d).slice(0,7):String(d));
 db.function("TO_VARCHAR",(d,format)=>format==="YYYY-MM"?String(d).slice(0,7):String(d));
 const y=fixture.anio, date=(year,day)=>year+"-01-"+String(day).padStart(2,"0");
 for(const schema of ["SBOBOLIK","SBOESCOCESA"]){
@@ -100,5 +101,12 @@ assert.deepEqual(rows("search-interno"),[],"Claves internas no forman parte de B
 const combinedSearch=rows("search-combinada");assert.equal(combinedSearch.length,1);close(combinedSearch[0].participation,80);
 const searchedPage=rows("search-pagina");assert.equal(searchedPage.length,1);assert.equal(searchedPage[0].total,2);
 assert.equal(rows("count-producto")[0].total,2);assert.equal(rows("count-vacio")[0].total,0);
+// Consultas operativas: SQLite analiza la gramática antes de resolver nombres. Solo se admite que falten objetos de SAP.
+const malformadas=fixture.sintaxis.map(({nombre,sql})=>{
+ try{db.prepare(sql);return null;}catch(e){return /^no such (table|column|function)/.test(e.message)?null:nombre+": "+e.message;}
+}).filter(Boolean);
+assert.ok(fixture.sintaxis.length>0,"Fixture de sintaxis.");
+assert.deepEqual(malformadas,[],"Consultas con alcance mal formadas.");
+console.log("OK sintaxis: "+fixture.sintaxis.length+" consultas operativas con alcance por agente.");
 console.log("OK SQL: "+queries.size+" consultas reales del DAL; cliente, agentes, documentos USD, créditos, unidades, participación, familias y paginación.");
 db.close();

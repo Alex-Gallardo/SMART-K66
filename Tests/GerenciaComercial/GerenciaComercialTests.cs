@@ -400,6 +400,28 @@ public static class GerenciaComercialTests
             capturar("search-pagina","productos","BOLIK","","","","",2,1,null);
             capturar("count-producto","productos","BOLIK","","","","",9,1,null);
             capturar("count-vacio","productos","BOLIK","","","","",9,1,null);
+            // El alcance se antepone a cada consulta operativa: debe quedar SQL bien formado, empiece o no con WITH.
+            var sintaxis=new List<object>();
+            var filtroSintaxis=new GerenciaComercialDA.Filtro{Empresa="BOLIK",Moneda="GTQ",Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31),Pagina=1,Tamano=10};
+            Action<string,Action> revisarSintaxis=(nombre,consultar)=>{
+                HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();consultar();
+                Check(HanaHelper.Consultas.Count>0,"Consulta con alcance emitida: "+nombre);
+                for(int i=0;i<HanaHelper.Consultas.Count;i++){
+                    string sql=HanaHelper.Consultas[i];
+                    Check(sql.StartsWith("WITH GC_Alcance AS (",StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(sql,@"\?").Count==HanaHelper.Parametros[i].Length,"Alcance y parámetros ODBC en posición: "+nombre);
+                    sintaxis.Add(new{nombre=nombre+" "+(i+1),sql});
+                }
+            };
+            foreach(string tipo in new[]{"ventas","notas","pedidos","clientes","productos","agentes"}) revisarSintaxis("detalle "+tipo,()=>escenarioDal.DetalleSap(tipo,"BOLIK","2"));
+            foreach(string tipo in new[]{"ventas","pedidos","clientes","productos","agentes"}) revisarSintaxis("listado "+tipo,()=>escenarioDal.ListarSap(tipo,filtroSintaxis));
+            foreach(string dimension in new[]{"agentes","clientes","productos"}){
+                revisarSintaxis("comparativo "+dimension,()=>escenarioDal.Comparar(dimension,filtroSintaxis,"actual"));
+                revisarSintaxis("histórico "+dimension,()=>escenarioDal.Historico(dimension,filtroSintaxis,"2"));
+            }
+            revisarSintaxis("familias PT",()=>escenarioDal.AnalyticsFamiliasPtBolik());
+            revisarSintaxis("nombres POS",()=>{HanaHelper.Resultados.Enqueue(nombres);using(var cmd=new System.Data.SqlClient.SqlCommand())paramScope.Invoke(escenarioDal,new object[]{cmd});});
+            revisarSintaxis("resumen",()=>{escenarioDal.VentasDiarias(filtroSintaxis);escenarioDal.Cobros(filtroSintaxis);escenarioDal.Catalogos(filtroSintaxis);escenarioDal.TopProductos(filtroSintaxis);escenarioDal.TopDimension(filtroSintaxis,"agentes");escenarioDal.TopDimension(filtroSintaxis,"clientes");});
+            revisarSintaxis("avances",()=>escenarioDal.AvancesAgentes("BOLIK","GTQ",new[]{new GerenciaComercialDA.PeriodoAvance{Indice=0,Desde=new DateTime(anio-1,1,1),Hasta=new DateTime(anio-1,1,31)},new GerenciaComercialDA.PeriodoAvance{Indice=1,Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31)}}));
             // Paridad con K66-Analytics-Agentes-03: todas las vistas, con VerTodo y con agentes asignados.
             var limitadoDal=new GerenciaComercialDA(new[]{
                 new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="2-Comercial"},new GerenciaComercialDA.VinculoUsuario{EmpresaId=20210705001L,Codigo="7-Auxiliar"},
@@ -422,7 +444,7 @@ public static class GerenciaComercialTests
             foreach(string vista in new[]{"agentes","clientes","producto-agente","tendencia"})comparar(vista,"BOLIK","","",new[]{105});
             foreach(string vista in new[]{"agentes","producto-agente","tendencia"})comparar(vista,"","","BOLIK|2",null);
             var serializador=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=8*1024*1024};
-            System.IO.File.WriteAllText(sqlFixturePath,serializador.Serialize(new{anio,consultas,paridad,alcance=limitadoDal.AgentesAutorizados.Select(a=>new{company=a.Empresa,code=a.CodigoSap})}),System.Text.Encoding.UTF8);
+            System.IO.File.WriteAllText(sqlFixturePath,serializador.Serialize(new{anio,consultas,sintaxis,paridad,alcance=limitadoDal.AgentesAutorizados.Select(a=>new{company=a.Empresa,code=a.CodigoSap})}),System.Text.Encoding.UTF8);
         }
         HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
         var clienteTermino="  O'Hara%_\\  ";

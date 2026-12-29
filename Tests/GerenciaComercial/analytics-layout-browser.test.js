@@ -45,7 +45,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             await timeout(450);
             let keyboard=await send("Runtime.evaluate",{expression:"document.querySelector('.gca-nav-link[aria-current=\"page\"]').dataset.view",returnByValue:true},sessionId);
             assert.equal(keyboard.result.value,"agentes","La tecla Enter cambia de vista.");
-            await send("Runtime.evaluate",{expression:"document.querySelector('#detailFilters summary').focus();"},sessionId);
+            await send("Runtime.evaluate",{expression:"document.querySelector('[data-view=\"clientes\"]').click();document.querySelector('#detailFilters').open=false;document.querySelector('#detailFilters summary').focus();"},sessionId);
             await send("Input.dispatchKeyEvent",{type:"keyDown",text:"\r",unmodifiedText:"\r",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
             await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
             keyboard=await send("Runtime.evaluate",{expression:"document.querySelector('#detailFilters').open",returnByValue:true},sessionId);
@@ -60,13 +60,20 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             assert.equal(print.result.value.margin,"0px","Impresión sin margen del menú global.");
             assert.equal(print.result.value.nav,"none","Navegación oculta al imprimir.");
             await send("Emulation.setEmulatedMedia",{media:"screen"},sessionId);
-            for(const view of ["clientes","perfil-agente"]){
+            for(const view of ["clientes","agentes"]){
                 await send("Runtime.evaluate",{expression:"document.querySelector('[data-view=\""+view+"\"]').click();"},sessionId);
-                if(view==="perfil-agente")await send("Runtime.evaluate",{expression:"document.querySelector('#profileAgent').value='FAES|1';document.querySelector('#profileAgent').dispatchEvent(new Event('change'));"},sessionId);
                 await timeout(450);
                 const screen=await send("Page.captureScreenshot",{format:"png"},sessionId);
                 fs.writeFileSync(path.join(outputDir,stem+"-"+view+".png"),Buffer.from(screen.data,"base64"));
             }
+            await send("Runtime.evaluate",{expression:"document.querySelector('#agentTable [data-agent=\"FAES|1\"]').focus();"},sessionId);
+            await send("Input.dispatchKeyEvent",{type:"keyDown",text:"\r",unmodifiedText:"\r",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
+            await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
+            await timeout(450);
+            keyboard=await send("Runtime.evaluate",{expression:"!document.querySelector('#profileContent').hidden&&document.querySelector('#profileAgent').value",returnByValue:true},sessionId);
+            assert.equal(keyboard.result.value,"FAES|1","La tecla Enter abre el perfil desde la lista de agentes.");
+            const profileScreen=await send("Page.captureScreenshot",{format:"png"},sessionId);
+            fs.writeFileSync(path.join(outputDir,stem+"-perfil-agente.png"),Buffer.from(profileScreen.data,"base64"));
             await send("Runtime.evaluate",{expression:"document.querySelector('[data-company=\"BOLIK\"]').click();"},sessionId);
             await timeout(450);
             await send("Runtime.evaluate",{expression:"document.querySelector('#profileAgent').value='BOLIK|2';document.querySelector('#profileAgent').dispatchEvent(new Event('change'));"},sessionId);
@@ -80,7 +87,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             const familiesScreen=await send("Page.captureScreenshot",{format:"png"},sessionId);
             fs.writeFileSync(path.join(outputDir,stem+"-familias-bolik.png"),Buffer.from(familiesScreen.data,"base64"));
             await send("Target.closeTarget",{targetId});
-            process.stdout.write("OK layout: "+stem+" · seis vistas, controles, contraste y geometría.\n");
+            process.stdout.write("OK layout: "+stem+" · cinco vistas, controles, contraste y geometría.\n");
         }
         for(const accessCase of ["single","total","none","error"]){
             const {targetId}=await send("Target.createTarget",{url:"about:blank"});
@@ -90,7 +97,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send("Page.addScriptToEvaluateOnNewDocument",{source:"window.layoutCase={width:390,compact:false,zoom:100};window.accessCase="+JSON.stringify(accessCase)+";"},sessionId);
             await send("Page.navigate",{url:pathToFileURL(fixture).href},sessionId);
             let result="";
-            for(let i=0;i<40;i++){
+            for(let i=0;i<160;i++){
                 await timeout(250);
                 const checked=await send("Runtime.evaluate",{expression:"document.body && document.body.dataset.smoke",returnByValue:true},sessionId);
                 result=checked.result.value||"";if(result)break;

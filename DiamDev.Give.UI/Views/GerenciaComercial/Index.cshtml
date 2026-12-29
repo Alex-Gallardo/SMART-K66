@@ -1,8 +1,8 @@
 @{ Layout = "~/Views/Shared/_Layout.cshtml"; ViewBag.Title = "Gerencia Comercial · Analytics"; }
-@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=7")" rel="stylesheet" /> }
+@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=8")" rel="stylesheet" /> }
 <div class="gca" id="k66-analytics" data-theme="all" data-panel="@Url.Action("AnalyticsPanel")" data-detail="@Url.Action("AnalyticsDetalle")" data-profile="@Url.Action("AnalyticsPerfil")" data-excel="@Url.Action("AnalyticsExcel")" data-families="@Url.Action("AnalyticsFamilias")" data-scope="@Url.Action("Alcance")">
 <div class="gca-app-shell">
-    <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="perfil-agente" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Perfil de agente</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button><button class="gca-nav-link" type="button" data-view="producto-agente" aria-current="false"><i class="icon-exchange" aria-hidden="true"></i>Producto–agente</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
+    <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button><button class="gca-nav-link" type="button" data-view="producto-agente" aria-current="false"><i class="icon-exchange" aria-hidden="true"></i>Producto–agente</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
     <main class="gca-main-content">
       <p id="accessScope" class="gca-subtle" role="status" aria-live="polite">Validando agentes vinculados…</p>
       <header class="gca-topbar">
@@ -94,15 +94,18 @@
         <div class="gca-glass gca-agent-profile-toolbar">
           <div>
             <div class="gca-eyebrow">PERFIL COMERCIAL</div>
-            <h2>Selecciona el agente</h2>
+            <h2>Elige un agente</h2>
             <p>Consulta sus ventas, clientes y productos del período.</p>
           </div>
-          <label class="gca-agent-select-label">Agente con movimientos en los períodos
+          <label class="gca-agent-select-label">Agente por empresa y código SAP
             <select id="profileAgent" aria-label="Agente para analizar">
-              <option value="">Seleccionar agente</option>
+              <option value="">Todos los agentes</option>
             </select>
           </label>
-          <button class="gca-btn gca-btn-accent" id="profileExport">⇩ Exportar perfil</button>
+          <div id="profileActions" class="gca-profile-actions" hidden>
+            <button class="gca-btn gca-btn-outline" id="profileBack" type="button">← Todos los agentes</button>
+            <button class="gca-btn gca-btn-accent" id="profileExport" type="button">⇩ Exportar perfil</button>
+          </div>
         </div>
         <div id="profileFamilyWrap" class="gca-glass gca-family-filter" hidden>
           <div class="gca-family-heading"><strong>Familias de productos · BOLIK</strong>
@@ -113,7 +116,23 @@
           <p id="profileFamilyStatus" class="gca-subtle" role="status" aria-live="polite"></p>
           <div id="profileFamilyOptions" class="gca-family-options" role="group" aria-label="Familias PT incluidas en el perfil" hidden></div>
         </div>
-        <div id="profileEmpty" class="gca-glass gca-empty-profile">Seleccioná un agente para mostrar sus resultados.</div>
+        <div id="agentList" class="gca-glass gca-detail-wrap">
+          <div class="gca-detail-toolbar">
+            <div>
+              <h2>Todos los agentes</h2>
+              <p>Haz clic en un agente para abrir su perfil o en un encabezado para ordenar.</p>
+            </div>
+            <div class="gca-detail-actions">
+              <div class="gca-search-box"><i class="icon-search" aria-hidden="true"></i><input id="agentSearch" placeholder="Buscar en la lista..."
+                  aria-label="Buscar en la lista de agentes" /></div><span class="gca-row-count" id="agentCount" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+          <div id="agentHint" class="gca-filters-hint"></div>
+          <div class="gca-table-scroll gca-detail-table-wrap">
+            <table id="agentTable"></table>
+          </div>
+        </div>
+        <div id="profileStatus" class="gca-glass gca-empty-profile" role="status" aria-live="polite" hidden></div>
         <div id="profileContent" hidden>
           <div class="gca-profile-heading gca-glass">
             <div class="gca-profile-avatar">AG</div>
@@ -138,11 +157,11 @@
             <article class="gca-glass gca-panel">
               <div class="gca-panel-heading">
                 <div>
-                  <h2>Ventas por empresa</h2>
-                  <p>Contribución del agente</p>
+                  <h2>Posición del agente</h2>
+                  <p id="profilePositionScope"></p>
                 </div>
               </div>
-              <div id="profileCompanies"></div>
+              <div id="profilePosition"></div>
             </article>
             <article class="gca-glass gca-panel">
               <div class="gca-panel-heading">
@@ -217,4 +236,4 @@
   </div>
 
 </div>
-@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=11")"></script> }
+@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=12")"></script> }

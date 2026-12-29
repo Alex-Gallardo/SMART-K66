@@ -1,8 +1,8 @@
 @{ Layout = "~/Views/Shared/_Layout.cshtml"; ViewBag.Title = "Gerencia Comercial · Analytics"; }
-@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=8")" rel="stylesheet" /> }
+@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=9")" rel="stylesheet" /> }
 <div class="gca" id="k66-analytics" data-theme="all" data-panel="@Url.Action("AnalyticsPanel")" data-detail="@Url.Action("AnalyticsDetalle")" data-profile="@Url.Action("AnalyticsPerfil")" data-excel="@Url.Action("AnalyticsExcel")" data-families="@Url.Action("AnalyticsFamilias")" data-scope="@Url.Action("Alcance")">
 <div class="gca-app-shell">
-    <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button><button class="gca-nav-link" type="button" data-view="producto-agente" aria-current="false"><i class="icon-exchange" aria-hidden="true"></i>Producto–agente</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
+    <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
     <main class="gca-main-content">
       <p id="accessScope" class="gca-subtle" role="status" aria-live="polite">Validando agentes vinculados…</p>
       <header class="gca-topbar">
@@ -186,11 +186,21 @@
             <div class="gca-panel-heading">
               <div>
                 <h2>Detalle de productos del agente</h2>
-                <p>Podés ordenar haciendo clic en los encabezados</p>
-              </div><span class="gca-subtle" id="profileRowCount"></span><button id="profileDetails" class="gca-text-button" type="button">Explorar todos los productos ↗</button>
+                <p>Productos con movimientos en cualquiera de los dos años. Haz clic en un encabezado para ordenar.</p>
+              </div>
+              <button id="productExport" class="gca-btn gca-btn-outline" type="button" disabled><i class="icon-download-alt" aria-hidden="true"></i> Exportar productos</button>
+            </div>
+            <div class="gca-advanced-filters gca-product-filters">
+              <label>Buscar producto<input id="productSearch" placeholder="Código, nombre o importe (ej. 1250.50)" /></label>
+              <label>Cliente / razón social<input id="productClient" placeholder="Nombre o código del cliente" /></label>
+              <button id="productClear" class="gca-btn gca-btn-outline" type="button">Limpiar filtros</button>
             </div>
             <div class="gca-table-scroll">
               <table id="profileProductsTable"></table>
+            </div>
+            <div class="gca-table-footer"><span id="productInfo" role="status" aria-live="polite"></span>
+              <div class="gca-pagination"><button id="productPrev" class="gca-btn gca-btn-outline" type="button">← Anterior</button><span
+                  id="productPage"></span><button id="productNext" class="gca-btn gca-btn-outline" type="button">Siguiente →</button></div>
             </div>
           </article>
         </div>
@@ -236,4 +246,4 @@
   </div>
 
 </div>
-@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=12")"></script> }
+@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=13")"></script> }

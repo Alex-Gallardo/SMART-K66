@@ -28,7 +28,7 @@ window.fetch=async function(address){
    const assigned=window.accessCase==='none'?[]:String(window.accessCase).startsWith('single')?[agents[0]]:agents;
    data={puedeConsultar:assigned.length>0,alcanceTotal:window.accessCase==='total',empresas:[...new Set(assigned.map(a=>a.company))],agentes:assigned};
  }
- else if(u.pathname.includes('Panel'))data={general:[{company:'FAES',type:'LOCAL',current:150000000.25,previous:100000000.50},{company:'BOLIK',type:'LOCAL',current:40000000,previous:80000000}],agentes:agents,productos:[product],tendencia:trend,conteos:counts,actualizado:'Prueba local'};
+ else if(u.pathname.includes('Panel'))data={general:[{company:'FAES',type:'LOCAL',current:150000000.25,previous:100000000.50},{company:'BOLIK',type:'EXPORTACION',current:40000000,previous:80000000}],agentes:agents,productos:[product],tendencia:trend,conteos:counts,actualizado:'Prueba local'};
  else if(u.pathname.includes('Familias')){
    if(window.familyFailure){window.familyFailure=false;return {ok:false,redirected:false,json:async()=>({error:'Catálogo no disponible'})};}
    data={rows:window.emptyFamilies?[]:[{code:105,name:'PT Empaques'},{code:106,name:'PT Bolsas <seguras>'}]};
@@ -114,6 +114,14 @@ $smoke = @'
  const top=document.querySelectorAll('#topAgents .gca-agent-entry');
  check(top.length===1&&top[0].textContent.includes('Q 190.00M')&&top[0].textContent.includes('1. Nombre repetido'),'Top de agentes suma por nombre entre empresas');
  check(document.querySelector('#topProducts .gca-rank-name').textContent==='Producto <seguro>','Top de productos muestra el nombre, como el original');
+ check(document.querySelectorAll('.gca-nav-link').length===6&&!document.querySelector('[data-view="general"],[data-goto="general"]'),'Venta general solo se muestra en Resumen');
+ const overview=[...document.querySelectorAll('#overviewTable tr')].map(tr=>[...tr.cells].map(c=>c.textContent).join('|'));
+ check(overview[0]==='Empresa|Tipo|Año anterior|Año actual|Diferencia|% Diferencia|Participación','Columnas de venta general por empresa y tipo');
+ check(overview[1]==='FAES / ESCOCESA|LOCAL|Q 100,000,000.50|Q 150,000,000.25|Q 49,999,999.75|+50.00%|78.95%'&&overview[2]==='BOLIK|EXPORTACION|Q 80,000,000.00|Q 40,000,000.00|Q -40,000,000.00|-50.00%|21.05%','Variación por empresa y tipo');
+ check(overview[3]==='TOTAL|Q 180,000,000.50|Q 190,000,000.25|Q 9,999,999.75|+5.56%|100.00%','Variación del total');
+ const overviewTable=document.querySelector('#overviewTable');
+ check(window.innerWidth<1024||overviewTable.scrollWidth<=overviewTable.parentElement.clientWidth+1,'Venta general por empresa y tipo cabe completa en escritorio');
+ check([...document.querySelectorAll('#overviewTable td.positive')].every(c=>getComputedStyle(c).color==='rgb(22, 114, 71)')&&getComputedStyle(document.querySelector('#overviewTable td.negative')).color==='rgb(184, 62, 73)'&&document.querySelector('.gca-total-row td.positive'),'Diferencias en verde o rojo, incluido el total');
  check(document.querySelector('#periodLabel').textContent.startsWith('Comparando con ')&&document.querySelector('#periodLabel').textContent.includes('Actualizado: Prueba local'),'Período comparado y hora de actualización visibles');
  const nav=v=>{document.querySelector('[data-view="'+v+'"]').click();geometry();};
  nav('clientes');await wait();document.querySelector('#detailFilters').open=true;geometry();check(document.querySelector('#filterProduct').closest('label').hidden,'Filtros no aplicables ocultos');document.querySelector('#detailFilters').open=false;
@@ -235,7 +243,7 @@ $smoke = @'
  const beforeNavigation=detailCount();clientFilter.value='PENDIENTE';clientFilter.dispatchEvent(new Event('input'));nav('dashboard');await new Promise(r=>setTimeout(r,550));
  check(detailCount()===beforeNavigation,'Cambiar vista cancela consulta diferida');
  check(document.querySelector('#kpis').textContent===dashboardBefore,'Dashboard conserva los totales independientes del cliente');
- for(const v of ['general','agentes','productos','producto-agente','dashboard']){nav(v);await wait();}
+ for(const v of ['agentes','productos','producto-agente','dashboard']){nav(v);await wait();}
  geometry();document.querySelector('#printBtn').click();check(window.printCalled,'Impresión habilitada');
  document.body.setAttribute('data-smoke','PASS');
  }catch(e){document.body.setAttribute('data-smoke','FAIL: '+e.message+' · '+document.body.dataset.jsError);}

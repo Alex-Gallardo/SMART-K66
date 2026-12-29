@@ -39,12 +39,12 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
                 if(result)break;
             }
             assert.equal(result,"PASS","Layout "+JSON.stringify(c)+": "+result);
-            await send("Runtime.evaluate",{expression:"document.querySelector('[data-view=\"general\"]').focus();"},sessionId);
+            await send("Runtime.evaluate",{expression:"document.querySelector('[data-view=\"agentes\"]').focus();"},sessionId);
             await send("Input.dispatchKeyEvent",{type:"keyDown",text:"\r",unmodifiedText:"\r",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
             await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
             await timeout(450);
             let keyboard=await send("Runtime.evaluate",{expression:"document.querySelector('.gca-nav-link[aria-current=\"page\"]').dataset.view",returnByValue:true},sessionId);
-            assert.equal(keyboard.result.value,"general","La tecla Enter cambia de vista.");
+            assert.equal(keyboard.result.value,"agentes","La tecla Enter cambia de vista.");
             await send("Runtime.evaluate",{expression:"document.querySelector('#detailFilters summary').focus();"},sessionId);
             await send("Input.dispatchKeyEvent",{type:"keyDown",text:"\r",unmodifiedText:"\r",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
             await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13},sessionId);
@@ -80,7 +80,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             const familiesScreen=await send("Page.captureScreenshot",{format:"png"},sessionId);
             fs.writeFileSync(path.join(outputDir,stem+"-familias-bolik.png"),Buffer.from(familiesScreen.data,"base64"));
             await send("Target.closeTarget",{targetId});
-            process.stdout.write("OK layout: "+stem+" · siete vistas, controles, contraste y geometría.\n");
+            process.stdout.write("OK layout: "+stem+" · seis vistas, controles, contraste y geometría.\n");
         }
         for(const accessCase of ["single","total","none","error"]){
             const {targetId}=await send("Target.createTarget",{url:"about:blank"});

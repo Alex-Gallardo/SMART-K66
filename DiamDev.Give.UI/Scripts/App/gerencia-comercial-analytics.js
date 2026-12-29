@@ -226,7 +226,7 @@ function renderProfileRank(selector,items,low,noun,sales,empty){
 function renderProfileRanks(selector,top,low,noun,sales,detail){
  const add=r=>({...r,detail:detail(r)}),none='Sin ventas en este período.',high=top.filter(r=>r.current>0).map(add);
  renderProfileRank(selector,high,false,noun,sales,none);
- renderProfileRank(selector+'Low',low.map(add),true,noun,sales,high.length?'Todos los '+noun+' con venta ya aparecen en Mayor venta.':none);
+ renderProfileRank(selector+'Low',low.map(add),true,noun,sales,high.length?'Todos los '+noun+' con venta'+(noun==='productos'?', sin contar bonificaciones,':'')+' ya aparecen en Mayor venta.':none);
 }
 function renderProfileHeading(agent){
  $('#profileToolbar').classList.toggle('has-agent',!!agent);

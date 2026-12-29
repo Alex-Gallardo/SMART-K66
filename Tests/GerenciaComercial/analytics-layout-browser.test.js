@@ -87,7 +87,7 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             const familiesScreen=await send("Page.captureScreenshot",{format:"png"},sessionId);
             fs.writeFileSync(path.join(outputDir,stem+"-familias-bolik.png"),Buffer.from(familiesScreen.data,"base64"));
             await send("Target.closeTarget",{targetId});
-            process.stdout.write("OK layout: "+stem+" · cinco vistas, controles, contraste y geometría.\n");
+            process.stdout.write("OK layout: "+stem+" · cuatro vistas, controles, contraste y geometría.\n");
         }
         for(const accessCase of ["single","total","none","error"]){
             const {targetId}=await send("Target.createTarget",{url:"about:blank"});

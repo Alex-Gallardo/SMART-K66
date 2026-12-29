@@ -67,6 +67,14 @@ const cero=clients.find(r=>r.code==="C3");assert.equal(cero.qtyCurrent,0,"Cero r
 const cambio=clients.find(r=>r.code==="C4");assert.equal(cambio.unit,"UNIDADES MIXTAS");assert.equal(cambio.qtyPrevious,null);
 const faes=clients.find(r=>r.company==="FAES");assert.equal(faes.code,"C1");assert.equal(faes.unit,"DOC");assert.equal(faes.current,300);
 const oneAgent=rows("clientes-agente").find(r=>r.code==="C1");assert.equal(oneAgent.current,170);assert.equal(oneAgent.agent,"Ana");
+const bought=rows("clientes-producto"),boughtBy=code=>bought.find(r=>r.code===code);
+assert.deepEqual(bought,rows("clientes-producto-nombre"),"Código y nombre de producto consultan los mismos clientes.");
+assert.deepEqual(bought.map(r=>r.code),["C1","C2","C4","CL%_\\42","C3"],"Clientes del agente que compraron el producto.");
+assert.equal(boughtBy("C1").current,130,"Solo suma el producto y el agente elegidos.");assert.equal(boughtBy("C1").previous,60);
+assert.equal(boughtBy("C1").unit,"UN","Un solo producto permite mostrar sus cantidades.");assert.equal(boughtBy("C1").qtyCurrent,11);assert.equal(boughtBy("C1").qtyPrevious,6);
+close(boughtBy("C1").participation,100*130/250);
+const clientFamily=rows("clientes-familia");assert.equal(clientFamily.length,1);assert.equal(clientFamily[0].current,40);assert.equal(clientFamily[0].previous,0);assert.equal(clientFamily[0].growth,null);
+assert.deepEqual(rows("clientes-producto-familia"),[],"Producto y familia se combinan.");
 const code=rows("productos-codigo"),name=rows("productos-nombre");
 assert.deepEqual(code,name,"Código y razón social consultan los mismos productos.");
 assert.equal(code.length,2);assert.equal(code.reduce((n,r)=>n+r.current,0),alfa.current);assert.equal(code.reduce((n,r)=>n+r.previous,0),alfa.previous);

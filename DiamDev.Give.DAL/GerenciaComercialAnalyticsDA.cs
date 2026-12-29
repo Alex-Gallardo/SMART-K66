@@ -9,7 +9,7 @@ namespace DiamDev.Give.DAL
 {
     public sealed partial class GerenciaComercialDA
     {
-        private static readonly string[] AnalyticsVistas = { "general", "agentes", "clientes", "productos", "producto-agente", "tendencia", "conteos", "clientes-ranking" };
+        private static readonly string[] AnalyticsVistas = { "general", "agentes", "clientes", "productos", "producto-agente", "tendencia", "conteos" };
         private const string AnalyticsVendedoresExcluidos = "('OTROS','EMPLEADOS')";
 
         // AlcanceTotal solo afecta a Analytics. Las consultas operativas siguen usando ValidarEmpresa, PermisoSap y ConsultaHana.
@@ -87,7 +87,6 @@ namespace DiamDev.Give.DAL
                     if (vista == "clientes") campos.Add("unit");
                     if (vista != "productos") campos.Add("agent");
                     break;
-                case "clientes-ranking": campos.AddRange(new[] { "code", "name", "agent" }); break;
                 default: campos.AddRange(new[] { "monthKey", "month" }); break;
             }
             // Solo columnas de negocio conocidas; no se busca en claves internas ni metadatos de paginación.
@@ -105,7 +104,10 @@ namespace DiamDev.Give.DAL
             if (!AnalyticsVistas.Contains(vista)) throw new ArgumentException("Vista inválida.");
             if (familias != null && (f.Empresa != "BOLIK" || familias.Count == 0 || familias.Count > 100 || familias.Any(c => c < 0))) throw new ArgumentException("Seleccione familias válidas de BOLIK.");
             bool vistaProductos = vista == "productos" || vista == "producto-agente";
+            // Los productos se filtran por cliente y los clientes por producto sobre las líneas, antes de agrupar.
             bool filtrarCliente = vistaProductos && !string.IsNullOrWhiteSpace(cliente);
+            bool filtrarProducto = vista == "clientes" && !string.IsNullOrWhiteSpace(producto);
+            string[] camposLinea = filtrarCliente ? new[] { "clientCode", "clientName" } : filtrarProducto ? new[] { "code", "name" } : new string[0];
             bool filtrarAgente = !string.IsNullOrWhiteSpace(agente);
             string filtroFamilias = familias == null ? "" : " AND I.\"ItmsGrpCod\" IN (" + string.Join(",", familias.Select(c => "?")) + ")";
             var movimientos = new List<string>();
@@ -122,12 +124,12 @@ namespace DiamDev.Give.DAL
                     " AND H.\"CardCode\"<>'CL0149' AND S.\"SlpName\" NOT IN " + AnalyticsVendedoresExcluidos +
                     " AND (H.\"DocDate\" BETWEEN P.\"From\" AND P.\"To\" OR H.\"DocDate\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\")" + filtroFamilias);
             }
-            // BaseVentas es la base de participación (con cliente y familias, antes del agente); V contiene lo que se agrupa.
+            // BaseVentas es la base de participación (con cliente o producto y familias, antes del agente); V contiene lo que se agrupa.
             string cte = "WITH P AS (SELECT CAST(? AS DATE) AS \"From\", CAST(? AS DATE) AS \"To\", CAST(? AS DATE) AS \"BeforeFrom\", CAST(? AS DATE) AS \"BeforeTo\" FROM DUMMY), M AS (" + string.Join(" UNION ALL ", movimientos) + ")," +
                 " BaseVentas AS (SELECT M.*, CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"amount\" ELSE 0 END AS \"current\", CASE WHEN M.\"date\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\" THEN M.\"amount\" ELSE 0 END AS \"previous\"," +
                 " CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"qty\" ELSE 0 END AS \"qtyCurrent\", CASE WHEN M.\"date\" BETWEEN P.\"BeforeFrom\" AND P.\"BeforeTo\" THEN M.\"qty\" ELSE 0 END AS \"qtyPrevious\"," +
                 " MONTH(CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"date\" ELSE ADD_YEARS(M.\"date\",1) END) AS \"month\", TO_VARCHAR(CASE WHEN M.\"date\" BETWEEN P.\"From\" AND P.\"To\" THEN M.\"date\" ELSE ADD_YEARS(M.\"date\",1) END,'YYYY-MM') AS \"monthKey\"" +
-                " FROM M CROSS JOIN P" + (filtrarCliente ? " WHERE UPPER(COALESCE(M.\"clientCode\",'')) LIKE ? ESCAPE '\\' OR UPPER(COALESCE(M.\"clientName\",'')) LIKE ? ESCAPE '\\'" : "") + ")," +
+                " FROM M CROSS JOIN P" + (camposLinea.Length > 0 ? " WHERE " + string.Join(" OR ", camposLinea.Select(c => "UPPER(COALESCE(M.\"" + c + "\",'')) LIKE ? ESCAPE '\\'")) : "") + ")," +
                 " V AS (SELECT * FROM BaseVentas" + (filtrarAgente ? " WHERE \"agentKey\"=?" : "") + ")";
             const string claveAgente = "CASE WHEN COUNT(DISTINCT \"agentKey\")=1 THEN MAX(\"agentKey\") ELSE NULL END AS \"agentKey\"";
             string dims, select, cantidades = "SUM(\"qtyCurrent\") AS \"qtyCurrent\", SUM(\"qtyPrevious\") AS \"qtyPrevious\"";
@@ -136,10 +138,6 @@ namespace DiamDev.Give.DAL
                 case "agentes":
                     dims = "\"company\",\"agent\"";
                     select = dims + "," + claveAgente + ",CASE WHEN COUNT(DISTINCT \"agentKey\")=1 THEN MAX(\"agentCode\") ELSE NULL END AS \"agentCode\"";
-                    break;
-                case "clientes-ranking":
-                    dims = "\"company\",\"clientCode\",\"agentKey\",\"agent\"";
-                    select = "\"company\",\"clientCode\" AS \"code\",MAX(\"clientName\") AS \"name\",\"agentKey\",\"agent\"";
                     break;
                 case "clientes":
                     dims = "\"company\",\"clientCode\"";
@@ -155,13 +153,11 @@ namespace DiamDev.Give.DAL
                 new OdbcParameter("from",OdbcType.Date){Value=f.Desde.Date}, new OdbcParameter("to",OdbcType.Date){Value=f.Hasta.Date},
                 new OdbcParameter("beforeFrom",OdbcType.Date){Value=f.Desde.AddYears(-1).Date}, new OdbcParameter("beforeTo",OdbcType.Date){Value=f.Hasta.AddYears(-1).Date}
             };
-            // ODBC usa posiciones: fechas, familias de cada movimiento, cliente y finalmente agente.
+            // ODBC usa posiciones: fechas, familias de cada movimiento, cliente o producto y finalmente agente.
             if (familias != null) foreach (string movimiento in movimientos) foreach (int familia in familias)
                 ps.Add(new OdbcParameter("familia", OdbcType.Int) { Value = familia });
-            if (filtrarCliente) {
-                ps.Add(new OdbcParameter("clientCode",OdbcType.NVarChar){Value=AnalyticsPatron(cliente)});
-                ps.Add(new OdbcParameter("clientName",OdbcType.NVarChar){Value=AnalyticsPatron(cliente)});
-            }
+            foreach (string campo in camposLinea)
+                ps.Add(new OdbcParameter(filtrarCliente ? campo : "line_" + campo, OdbcType.NVarChar) { Value = AnalyticsPatron(filtrarCliente ? cliente : producto) });
             if (filtrarAgente) ps.Add(new OdbcParameter("agent",OdbcType.NVarChar){Value=agente});
             if (vista == "conteos") {
                 // Resumen cuenta los grupos de ambos períodos; el perfil solo los que tienen venta neta actual, como el original.
@@ -171,18 +167,18 @@ namespace DiamDev.Give.DAL
                     " UNION ALL SELECT \"company\",0 AS \"clients\",1 AS \"products\" FROM V GROUP BY \"company\",\"code\"" + conVenta + ") X GROUP BY X.\"company\"", ps.ToArray());
             }
             string agregado = "SELECT " + select + ", SUM(\"current\") AS \"current\", SUM(\"previous\") AS \"previous\", " + cantidades + " FROM V GROUP BY " + dims;
-            string campoNombre = new[] { "clientes","clientes-ranking","productos","producto-agente" }.Contains(vista) ? "G.\"name\"" : vista == "agentes" ? "G.\"agent\"" : "G.\"company\"";
-            string campoCodigo = new[] { "clientes","clientes-ranking","productos","producto-agente" }.Contains(vista) ? "G.\"code\"" : "G.\"company\"";
+            string campoNombre = new[] { "clientes","productos","producto-agente" }.Contains(vista) ? "G.\"name\"" : vista == "agentes" ? "G.\"agent\"" : "G.\"company\"";
+            string campoCodigo = new[] { "clientes","productos","producto-agente" }.Contains(vista) ? "G.\"code\"" : "G.\"company\"";
             cte += ", Busqueda AS (SELECT CAST(? AS NVARCHAR(402)) AS \"Termino\", CAST(? AS NVARCHAR(402)) AS \"Numero\" FROM DUMMY)";
             ps.Add(new OdbcParameter("search",OdbcType.NVarChar){Value=AnalyticsPatron(f.Buscar)});
             ps.Add(new OdbcParameter("searchNumber",OdbcType.NVarChar){Value=AnalyticsPatronNumero(f.Buscar)});
             ps.Add(new OdbcParameter("client",OdbcType.NVarChar){Value=vistaProductos ? "%" : AnalyticsPatron(cliente)});
             ps.Add(new OdbcParameter("code",OdbcType.NVarChar){Value=AnalyticsPatron(codigo)});
-            ps.Add(new OdbcParameter("product",OdbcType.NVarChar){Value=AnalyticsPatron(producto)});
+            ps.Add(new OdbcParameter("product",OdbcType.NVarChar){Value=vista == "clientes" ? "%" : AnalyticsPatron(producto)});
             string orderColumn = new[] { "current","previous","qtyCurrent","qtyPrevious","company","diff","growth","participation","name","code","agent","unit","type","month","rank","indicator" }.Contains(orden) ? orden : "current";
             // Los identificadores de orden se limitan también a columnas presentes en cada dimensión.
             if (!new[] {"current","previous","qtyCurrent","qtyPrevious","diff","growth","participation","rank","indicator","company"}.Contains(orderColumn) && !select.Contains("\"" + orderColumn + "\"")) orderColumn = "current";
-            string estable = vista=="general" ? "\"company\",\"type\"" : vista=="agentes" ? "\"company\",\"agent\"" : vista=="clientes-ranking" ? "\"company\",\"code\",\"agentKey\"" : vista=="clientes" || vista=="productos" ? "\"company\",\"code\"" : vista=="producto-agente" ? "\"company\",\"code\",\"agent\"" : "\"company\",\"monthKey\",\"month\"";
+            string estable = vista=="general" ? "\"company\",\"type\"" : vista=="agentes" ? "\"company\",\"agent\"" : vista=="clientes" || vista=="productos" ? "\"company\",\"code\"" : vista=="producto-agente" ? "\"company\",\"code\",\"agent\"" : "\"company\",\"monthKey\",\"month\"";
             string sql = cte + ", BaseTotal AS (SELECT SUM(\"current\") AS \"baseCurrent\" FROM BaseVentas), G0 AS (" + agregado + ")," +
                 " G AS (SELECT G0.*, \"current\"-\"previous\" AS \"diff\", CASE WHEN \"previous\"=0 THEN NULL ELSE 100*(\"current\"-\"previous\")/\"previous\" END AS \"growth\", CASE WHEN \"baseCurrent\"=0 THEN NULL ELSE 100*\"current\"/\"baseCurrent\" END AS \"participation\"," +
                 " CASE WHEN \"current\">\"previous\" THEN 'SUBE' WHEN \"current\"<\"previous\" THEN 'BAJA' ELSE 'IGUAL' END AS \"indicator\", ROW_NUMBER() OVER(ORDER BY \"current\" DESC," + estable + ") AS \"rank\" FROM G0 CROSS JOIN BaseTotal)," +

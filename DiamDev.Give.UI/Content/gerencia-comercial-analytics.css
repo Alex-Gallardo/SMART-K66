@@ -122,6 +122,9 @@
 .gca tbody tr:hover td { background: #f7fbff; }
 .gca .number { text-align: right; font-variant-numeric: tabular-nums; }
 .gca .gca-total-row td { background: #eef5fc; font-weight: 700; color: #17456f; }
+.gca .gca-overview-panel :is(th,td) { padding-left: 7px; padding-right: 7px; }
+.gca .gca-total-row td.positive { color: var(--positive); }
+.gca .gca-total-row td.negative { color: var(--negative); }
 .gca .gca-rank-item { display: flex; align-items: center; gap: 9px; padding: 12px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; }
 .gca .gca-rank-item:last-child { border-bottom: 0; }
 .gca .gca-rank-num { display: grid; place-items: center; flex: 0 0 25px; width: 25px; height: 25px; border-radius: 6px; background: #eaf3fc; color: #316a9f; font-size: 11px; font-weight: 700; }

@@ -120,8 +120,9 @@ namespace DiamDev.Give.DAL
                 ps.Add(new OdbcParameter("gcAgente",OdbcType.Int) { Value = a.CodigoSap });
             }
             if (parametros != null) ps.AddRange(parametros);
-            string prefijo = "WITH GC_Alcance AS (" + string.Join(" UNION ALL ",filas) + "), ";
-            return HanaHelper.EjecutarConsulta(prefijo + (sql.StartsWith("WITH ",StringComparison.Ordinal) ? sql.Substring(5) : sql),ps.ToArray());
+            // La coma solo separa GC_Alcance de otros bloques WITH; ante un SELECT directo deja la consulta inválida.
+            string prefijo = "WITH GC_Alcance AS (" + string.Join(" UNION ALL ",filas) + ")";
+            return HanaHelper.EjecutarConsulta(prefijo + (sql.StartsWith("WITH ",StringComparison.Ordinal) ? ", " + sql.Substring(5) : " " + sql),ps.ToArray());
         }
         // En POS el vendedor es texto. Solo se aceptan nombres SAP inequívocos o el código completo asignado.
         private Dictionary<string,string> NombresSql()

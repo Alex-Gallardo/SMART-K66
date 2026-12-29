@@ -1,5 +1,5 @@
 @{ Layout = "~/Views/Shared/_Layout.cshtml"; ViewBag.Title = "Gerencia Comercial · Analytics"; }
-@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=11")" rel="stylesheet" /> }
+@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=12")" rel="stylesheet" /> }
 <div class="gca" id="k66-analytics" data-theme="all" data-panel="@Url.Action("AnalyticsPanel")" data-detail="@Url.Action("AnalyticsDetalle")" data-profile="@Url.Action("AnalyticsPerfil")" data-excel="@Url.Action("AnalyticsExcel")" data-families="@Url.Action("AnalyticsFamilias")" data-scope="@Url.Action("Alcance")">
 <div class="gca-app-shell">
     <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
@@ -147,7 +147,7 @@
               </div>
               <div id="profileTrend" class="gca-chart-container"></div>
             </article>
-            <article class="gca-glass gca-panel">
+            <article class="gca-glass gca-panel gca-profile-position">
               <div class="gca-panel-heading">
                 <div>
                   <h2>Posición del agente</h2>
@@ -160,29 +160,33 @@
           <section class="gca-profile-section" aria-labelledby="profileCustomersTitle">
             <h2 id="profileCustomersTitle">Clientes</h2>
             <div class="gca-rank-grid">
-              <article class="gca-glass gca-panel gca-rank-card gca-rank-high">
-                <h3><span aria-hidden="true">▲</span> Mayor venta</h3>
-                <p>Hasta 10 clientes con más venta · % vs. año anterior</p>
+              <article class="gca-glass gca-rank-card gca-rank-high">
+                <div class="gca-rank-head">
+                  <h3><span aria-hidden="true">▲</span> Mayor venta</h3>
+                  <span id="profileCustomersSum"></span>
+                </div>
                 <div id="profileCustomers"></div>
               </article>
-              <article class="gca-glass gca-panel gca-rank-card gca-rank-low">
-                <h3><span aria-hidden="true">▼</span> Menor venta</h3>
-                <p>Hasta 10 clientes con menos venta · % vs. año anterior</p>
+              <article class="gca-glass gca-rank-card gca-rank-low">
+                <div class="gca-rank-head">
+                  <h3><span aria-hidden="true">▼</span> Menor venta</h3>
+                  <span id="profileCustomersLowSum"></span>
+                </div>
                 <div id="profileCustomersLow"></div>
               </article>
             </div>
             <article class="gca-glass gca-panel gca-profile-detail">
-              <div class="gca-panel-heading">
-                <div>
+              <div class="gca-detail-bar">
+                <div class="gca-detail-bar-title">
                   <h2>Detalle de clientes del agente</h2>
-                  <p>Solo lo vendido por este agente, en cualquiera de los dos años. Haz clic en un encabezado para ordenar.</p>
+                  <p>Con ventas de este agente en cualquiera de los dos años.</p>
                 </div>
-                <button id="clientExport" class="gca-btn gca-btn-outline" type="button" disabled><i class="icon-download-alt" aria-hidden="true"></i> Exportar clientes</button>
-              </div>
-              <div class="gca-advanced-filters gca-profile-filters">
-                <label>Buscar cliente<input id="clientSearch" placeholder="Código, nombre, unidad o importe (ej. 1250.50)" /></label>
-                <label>Producto comprado<input id="clientFilter" placeholder="Nombre o código del producto" /></label>
-                <button id="clientClear" class="gca-btn gca-btn-outline" type="button">Limpiar filtros</button>
+                <div class="gca-profile-filters">
+                  <input id="clientSearch" placeholder="Buscar cliente" title="Código, nombre, unidad o importe (ej. 1250.50)" aria-label="Buscar cliente: código, nombre, unidad o importe (ej. 1250.50)" />
+                  <input id="clientFilter" placeholder="Producto comprado" title="Nombre o código del producto" aria-label="Producto comprado: nombre o código del producto" />
+                  <button id="clientClear" class="gca-btn gca-btn-outline" type="button" title="Quitar la búsqueda y el filtro">Limpiar</button>
+                </div>
+                <button id="clientExport" class="gca-btn gca-btn-outline" type="button" title="Exportar clientes a Excel" disabled><i class="icon-download-alt" aria-hidden="true"></i> Excel</button>
               </div>
               <div class="gca-table-scroll">
                 <table id="profileClientsTable"></table>
@@ -196,29 +200,33 @@
           <section class="gca-profile-section" aria-labelledby="profileProductsTitle">
             <h2 id="profileProductsTitle">Productos</h2>
             <div class="gca-rank-grid">
-              <article class="gca-glass gca-panel gca-rank-card gca-rank-high">
-                <h3><span aria-hidden="true">▲</span> Mayor venta</h3>
-                <p>Hasta 10 productos con más venta · % vs. año anterior</p>
+              <article class="gca-glass gca-rank-card gca-rank-high">
+                <div class="gca-rank-head">
+                  <h3><span aria-hidden="true">▲</span> Mayor venta</h3>
+                  <span id="profileProductsSum"></span>
+                </div>
                 <div id="profileProducts"></div>
               </article>
-              <article class="gca-glass gca-panel gca-rank-card gca-rank-low">
-                <h3><span aria-hidden="true">▼</span> Menor venta</h3>
-                <p>Hasta 10 productos con menos venta · % vs. año anterior</p>
+              <article class="gca-glass gca-rank-card gca-rank-low">
+                <div class="gca-rank-head">
+                  <h3><span aria-hidden="true">▼</span> Menor venta</h3>
+                  <span id="profileProductsLowSum"></span>
+                </div>
                 <div id="profileProductsLow"></div>
               </article>
             </div>
             <article class="gca-glass gca-panel gca-profile-detail">
-              <div class="gca-panel-heading">
-                <div>
+              <div class="gca-detail-bar">
+                <div class="gca-detail-bar-title">
                   <h2>Detalle de productos del agente</h2>
-                  <p>Productos con movimientos en cualquiera de los dos años. Haz clic en un encabezado para ordenar.</p>
+                  <p>Con movimientos en cualquiera de los dos años.</p>
                 </div>
-                <button id="productExport" class="gca-btn gca-btn-outline" type="button" disabled><i class="icon-download-alt" aria-hidden="true"></i> Exportar productos</button>
-              </div>
-              <div class="gca-advanced-filters gca-profile-filters">
-                <label>Buscar producto<input id="productSearch" placeholder="Código, nombre o importe (ej. 1250.50)" /></label>
-                <label>Cliente / razón social<input id="productFilter" placeholder="Nombre o código del cliente" /></label>
-                <button id="productClear" class="gca-btn gca-btn-outline" type="button">Limpiar filtros</button>
+                <div class="gca-profile-filters">
+                  <input id="productSearch" placeholder="Buscar producto" title="Código, nombre o importe (ej. 1250.50)" aria-label="Buscar producto: código, nombre o importe (ej. 1250.50)" />
+                  <input id="productFilter" placeholder="Cliente / razón social" title="Nombre o código del cliente" aria-label="Cliente / razón social: nombre o código del cliente" />
+                  <button id="productClear" class="gca-btn gca-btn-outline" type="button" title="Quitar la búsqueda y el filtro">Limpiar</button>
+                </div>
+                <button id="productExport" class="gca-btn gca-btn-outline" type="button" title="Exportar productos a Excel" disabled><i class="icon-download-alt" aria-hidden="true"></i> Excel</button>
               </div>
               <div class="gca-table-scroll">
                 <table id="profileProductsTable"></table>
@@ -272,4 +280,4 @@
   </div>
 
 </div>
-@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=15")"></script> }
+@section scripts { <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analytics.js?v=16")"></script> }

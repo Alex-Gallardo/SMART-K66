@@ -118,6 +118,12 @@ namespace DiamDev.Give.UI.Controllers
                 return JsonGrande(new {rows=Filas(tabla),total,pagina=f.Pagina});
             } catch(Exception ex) { return Error(ex); }
         }
+        // Separa la primera página, con los de mayor venta, de los de menor venta; una fila no aparece en ambas.
+        private static List<Dictionary<string,object>> AnalyticsTramo(DataTable tabla, int tamano, bool menores)
+        {
+            var filas=Filas(tabla);
+            return menores ? filas.Where(r=>Convert.ToInt32(r["rowNumber"])>tamano).OrderBy(r=>Convert.ToInt32(r["lowRank"])).ToList() : filas.Where(r=>Convert.ToInt32(r["rowNumber"])<=tamano).ToList();
+        }
         [HttpGet]
         public ActionResult AnalyticsPerfil(string empresa, string desde, string hasta, string agente, string familias=null)
         {
@@ -128,7 +134,17 @@ namespace DiamDev.Give.UI.Controllers
                 var f=AnalyticsFiltro(empresa,desde,hasta,1,10);
                 _datos.ValidarAgenteAnalytics(f.Empresa,agente);
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,true);
-                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes",agente,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,familias:seleccion == null ? null : seleccion.Codigos)) });
+                var codigos=seleccion == null ? null : seleccion.Codigos;
+                var ventas=_datos.Analytics(f,"agentes",agente,familias:codigos);
+                var tendencia=_datos.Analytics(f,"tendencia",agente,familias:codigos);
+                var clientes=_datos.Analytics(f,"clientes",agente,familias:codigos,menores:f.Tamano);
+                var productos=_datos.Analytics(f,"producto-agente",agente,familias:codigos,menores:f.Tamano);
+                return JsonGrande(new {
+                    ventas=Filas(ventas), tendencia=Filas(tendencia),
+                    clientes=AnalyticsTramo(clientes,f.Tamano,false), clientesMenor=AnalyticsTramo(clientes,f.Tamano,true),
+                    productos=AnalyticsTramo(productos,f.Tamano,false), productosMenor=AnalyticsTramo(productos,f.Tamano,true),
+                    conteos=Filas(_datos.Analytics(f,"conteos",agente,familias:codigos))
+                });
             } catch(Exception ex) { return Error(ex); }
         }
         private sealed class AnalyticsColumna

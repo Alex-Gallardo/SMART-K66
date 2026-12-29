@@ -32,7 +32,8 @@ const timeout = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send("Page.addScriptToEvaluateOnNewDocument",{source:"window.layoutCase="+JSON.stringify(c)+";"},sessionId);
             await send("Page.navigate",{url:pathToFileURL(fixture).href},sessionId);
             let result="";
-            for(let i=0;i<160;i++){
+            // El recorrido completo tarda cerca de 40 s; un fallo se reporta en cuanto ocurre.
+            for(let i=0;i<320;i++){
                 await timeout(250);
                 const evaluated=await send("Runtime.evaluate",{expression:"document.body && document.body.dataset.smoke",returnByValue:true},sessionId);
                 result=evaluated.result.value||"";

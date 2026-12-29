@@ -67,6 +67,11 @@ const cero=clients.find(r=>r.code==="C3");assert.equal(cero.qtyCurrent,0,"Cero r
 const cambio=clients.find(r=>r.code==="C4");assert.equal(cambio.unit,"UNIDADES MIXTAS");assert.equal(cambio.qtyPrevious,null);
 const faes=clients.find(r=>r.company==="FAES");assert.equal(faes.code,"C1");assert.equal(faes.unit,"DOC");assert.equal(faes.current,300);
 const oneAgent=rows("clientes-agente").find(r=>r.code==="C1");assert.equal(oneAgent.current,170);assert.equal(oneAgent.agent,"Ana");
+const lowest=rows("menores-clientes"),lowOrder=list=>list.filter(r=>r.rowNumber>2).sort((a,b)=>a.lowRank-b.lowRank).map(r=>r.code);
+assert.deepEqual(lowest.map(r=>r.code),["C1","C2","C4","CL%_\\42"],"La primera página y los de menor venta llegan juntos, sin el cliente en cero.");
+assert.deepEqual(lowOrder(lowest),["CL%_\\42","C4"],"Menor venta empieza por el importe más bajo.");assert.ok(lowest.every(r=>r.total===5),"El total de la tabla no cambia.");
+assert.deepEqual(rows("menores-productos").map(r=>[r.code,r.current]),[["P1",220],["P2",40]],"Con pocos productos nadie se repite.");
+assert.deepEqual(rows("menores-familia").map(r=>[r.code,r.current]),[["C1",40]],"Menor venta respeta agente y familias.");
 const bought=rows("clientes-producto"),boughtBy=code=>bought.find(r=>r.code===code);
 assert.deepEqual(bought,rows("clientes-producto-nombre"),"Código y nombre de producto consultan los mismos clientes.");
 assert.deepEqual(bought.map(r=>r.code),["C1","C2","C4","CL%_\\42","C3"],"Clientes del agente que compraron el producto.");
@@ -109,6 +114,9 @@ assert.deepEqual(rows("search-interno"),[],"Claves internas no forman parte de B
 const combinedSearch=rows("search-combinada");assert.equal(combinedSearch.length,1);close(combinedSearch[0].participation,80);
 const searchedPage=rows("search-pagina");assert.equal(searchedPage.length,1);assert.equal(searchedPage[0].total,2);
 assert.equal(rows("count-producto")[0].total,2);assert.equal(rows("count-vacio")[0].total,0);
+// Una nota de crédito sin factura y un residuo menor a un centavo no son "menor venta".
+document("SBOBOLIK",y,"C5","Cliente Nota",2,[["P1","UN",1,15]],{credit:true});document("SBOBOLIK",y,"C6","Cliente Residuo",2,[["P1","UN",1,0.004]]);document("SBOBOLIK",y,"C7","Cliente Menor",2,[["P1","UN",1,0.5]]);
+assert.deepEqual(lowOrder(rows("menores-clientes")),["C7","CL%_\\42"],"Solo cuentan importes mayores a cero.");
 // Consultas operativas: SQLite analiza la gramática antes de resolver nombres. Solo se admite que falten objetos de SAP.
 const malformadas=fixture.sintaxis.map(({nombre,sql})=>{
  try{db.prepare(sql);return null;}catch(e){return /^no such (table|column|function)/.test(e.message)?null:nombre+": "+e.message;}

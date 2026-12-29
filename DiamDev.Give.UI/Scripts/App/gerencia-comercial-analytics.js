@@ -208,9 +208,21 @@ const clientTable=profileTable({id:'client',table:'#profileClientsTable',view:'c
 const productTable=profileTable({id:'product',table:'#profileProductsTable',view:'producto-agente',items:'producto-agente',cols:productColumns,filter:'cliente',noun:'productos'});
 const profileTables=[clientTable,productTable];
 function renderProfileTrend(){drawTrend('#profileTrend',liveData['agente-tendencia']);}
-function renderProfileRank(selector,items,kind){
+// Mayor y menor venta del perfil; el color se acompaña de título, ícono y signo para que también se entienda impreso.
+function rankChange(r){const g=growth(r);return g===null?'<small>Sin venta anterior</small>':'<small class="'+(r.current>=r.previous?'positive':'negative')+'">'+pct(g)+'</small>';}
+function renderProfileRank(selector,items,empty){
  const max=Math.max(1,...items.map(r=>r.current));
- $(selector).innerHTML=items.length?items.map((r,i)=>`<div class="gca-profile-rank"><span class="gca-rank-num">${i+1}</span><div class="gca-profile-rank-info"><strong title="${safe(r.name)}">${safe(r.name)}</strong><div class="gca-bar-track"><div class="gca-bar-fill" style="width:${Math.max(0,r.current/max*100)}%"></div></div><small>${kind==='product'?safe(r.code)+' · '+number(r.qtyCurrent)+' unidades':'Cliente '+safe(r.code)}</small></div><b>${shortMoney(r.current)}</b></div>`).join(''):'<p class="gca-subtle">Sin movimientos en este período.</p>';
+ $(selector).innerHTML=items.length?items.map((r,i)=>`<div class="gca-profile-rank"><span class="gca-rank-num">${i+1}</span><div class="gca-profile-rank-info"><strong title="${safe(r.name)}">${safe(r.name)}</strong><small>${safe(r.detail)}</small><div class="gca-bar-track"><div class="gca-bar-fill" style="width:${Math.max(0,r.current/max*100)}%"></div></div></div><div class="gca-profile-rank-value"><b title="${money(r.current)}">${r.current<1000?money(r.current):shortMoney(r.current)}</b>${rankChange(r)}</div></div>`).join(''):'<p class="gca-subtle">'+empty+'</p>';
+}
+function renderProfileRanks(selector,top,low,noun,detail){
+ const add=r=>({...r,detail:detail(r)}),none='Sin ventas en este período.',high=top.filter(r=>r.current>0).map(add);
+ renderProfileRank(selector,high,none);
+ renderProfileRank(selector+'Low',low.map(add),high.length?'Todos los '+noun+' con venta ya aparecen en Mayor venta.':none);
+}
+function renderProfileHeading(agent){
+ $('#profileToolbar').classList.toggle('has-agent',!!agent);
+ $('#profileName').textContent=agent?agent.agent||agent.agentKey:'Elige un agente';
+ $('#profilePeriod').textContent=agent?`${companyName(agent.company)} · código ${agent.agentCode} · ${state.from} al ${state.to}${state.company==='BOLIK'&&familyOptions?' · Familias PT: '+familyDescription(state.profileFamilies):''}`:'Consulta sus ventas, clientes y productos del período.';
 }
 function invalidateProfile(){
  profileSerial++;profileReady=false;$('#profileExport').disabled=true;profileTables.forEach(t=>t.cancel());
@@ -261,32 +273,27 @@ async function renderAgentProfile(){
  const select=$('#profileAgent');
  select.innerHTML='<option value="">Todos los agentes</option>'+agentOptions().map(r=>'<option value="'+safe(r.agentKey)+'">'+safe(r.agent+' · '+r.company+' · '+r.agentCode)+'</option>').join('');
  const key=state.profileAgent;
- profileTables.forEach(t=>t.open(key));
+ const agent=agentOptions().find(r=>r.agentKey===key);
+ profileTables.forEach(t=>t.open(key));renderProfileHeading(agent);
  select.value=key;$('#agentList').hidden=!!key;$('#profileActions').hidden=!key;$('#profileBack').hidden=accessAgents.length===1;
  if(!key)renderAgentList();
  if(!key||!liveLoaded){$('#profileFamilyWrap').hidden=true;if(key&&loadFailed)profileStatus('No fue posible cargar este perfil.');return;}
  const ready=await ensureProfileFamilies();
  if(serial!==profileSerial||key!==state.profileAgent||!inProfile())return;
  if(!ready)return profileStatus('');
+ renderProfileHeading(agent);
  try{
  const data=await request('profile',{agente:key,...profileFamilyParams()});if(serial!==profileSerial||key!==state.profileAgent||!inProfile())return;
  liveData['agente-tendencia']=normalize(data.tendencia).map(r=>({...r,agentKey:key}));
  liveData.clientes=normalize(data.clientes).map(r=>({...r,agentKey:key}));liveData['producto-agente']=normalize(data.productos);profileCounts=data.conteos||[];$('#profileContent').hidden=false;profileStatus('');
  const sales=normalize(data.ventas);const current=total(sales,'current'),previous=total(sales,'previous');
- const clients=profileItems('clientes'),productRows=profileItems('producto-agente');
 
-
- const agent=agentOptions().find(r=>r.agentKey===key);
- $('#profileName').textContent=agent.agent||key;
- $('#profilePeriod').textContent=`${companyName(agent.company)} · código ${agent.agentCode} · ${state.from} al ${state.to}${state.company==='BOLIK'?' · Familias PT: '+familyDescription(state.profileFamilies):''}`;
  const metrics=[['▤','Venta actual',money(current),'Período seleccionado'],['▥','Venta anterior',money(previous),'Período comparable'],['↗','Crecimiento',pct(growth({current,previous})),money(current-previous)+' de diferencia'],['♧','Clientes con compras',number(total(profileCounts,'clients')),'Clientes distintos por empresa'],['◇','Productos vendidos',number(total(profileCounts,'products')),'Artículos distintos por empresa']];
  $('#profileKpis').innerHTML=metrics.map(([ico,label,value,sub])=>`<article class="gca-kpi"><div class="gca-kpi-head"><span class="gca-kpi-icon">${metricIcon(ico)}</span>${label}</div><div class="gca-kpi-value">${metricValue(value)}</div><div class="gca-kpi-foot">${sub}</div></article>`).join('');
  renderProfileTrend();
  renderProfilePosition(agent);
- const topClients=[...clients].sort((a,b)=>b.current-a.current).filter(r=>r.current>0).slice(0,10);
- const topProducts=[...productRows].sort((a,b)=>b.current-a.current).filter(r=>r.current>0).slice(0,10);
- renderProfileRank('#profileCustomers',topClients.map(r=>({...r,name:r.name+' · '+r.company})),'client');
- renderProfileRank('#profileProducts',topProducts,'product');
+ renderProfileRanks('#profileCustomers',profileItems('clientes'),normalize(data.clientesMenor),'clientes',r=>r.code);
+ renderProfileRanks('#profileProducts',profileItems('producto-agente'),normalize(data.productosMenor),'productos',r=>r.code+' · '+number(r.qtyCurrent)+(r.qtyCurrent===1?' unidad':' unidades'));
  profileTables.forEach(t=>t.refresh());
  profileReady=true;$('#profileExport').disabled=false;
 }catch(e){if(serial===profileSerial){invalidateProfile();profileStatus('No fue posible cargar este perfil.');toast(e.message);}}

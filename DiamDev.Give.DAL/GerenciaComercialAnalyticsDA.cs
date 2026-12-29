@@ -97,8 +97,9 @@ namespace DiamDev.Give.DAL
         /// <summary>
         /// Ventas netas con los mismos criterios de K66-Analytics-Agentes-03 (backend/src/sql.js): facturas menos notas
         /// de crédito de artículos, LineTotal en moneda local sin importar la moneda del documento, sin CL0149, OTROS ni EMPLEADOS.
+        /// Con menores, agrega a la página las filas de menor venta mayor a cero (lowRank), sin otra consulta.
         /// </summary>
-        public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, IList<int> familias = null, bool soloTotal = false)
+        public DataTable Analytics(Filtro f, string vista, string agente = "", string cliente = "", string codigo = "", string producto = "", string orden = "current", bool descendente = true, IList<int> familias = null, bool soloTotal = false, int menores = 0)
         {
             ValidarAgenteAnalytics(f.Empresa,agente);
             if (!AnalyticsVistas.Contains(vista)) throw new ArgumentException("Vista inválida.");
@@ -182,13 +183,14 @@ namespace DiamDev.Give.DAL
             string sql = cte + ", BaseTotal AS (SELECT SUM(\"current\") AS \"baseCurrent\" FROM BaseVentas), G0 AS (" + agregado + ")," +
                 " G AS (SELECT G0.*, \"current\"-\"previous\" AS \"diff\", CASE WHEN \"previous\"=0 THEN NULL ELSE 100*(\"current\"-\"previous\")/\"previous\" END AS \"growth\", CASE WHEN \"baseCurrent\"=0 THEN NULL ELSE 100*\"current\"/\"baseCurrent\" END AS \"participation\"," +
                 " CASE WHEN \"current\">\"previous\" THEN 'SUBE' WHEN \"current\"<\"previous\" THEN 'BAJA' ELSE 'IGUAL' END AS \"indicator\", ROW_NUMBER() OVER(ORDER BY \"current\" DESC," + estable + ") AS \"rank\" FROM G0 CROSS JOIN BaseTotal)," +
-                " R AS (SELECT G.*,COUNT(*) OVER() AS \"total\",ROW_NUMBER() OVER(ORDER BY G.\"" + orderColumn + "\" " + (descendente ? "DESC" : "ASC") + ",G.\"rank\") AS \"rowNumber\" FROM G CROSS JOIN Busqueda B WHERE " + AnalyticsBusqueda(vista) + " AND UPPER(COALESCE(" + campoNombre + ",'') || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'')) LIKE ? ESCAPE '\\')";
+                " R AS (SELECT G.*,COUNT(*) OVER() AS \"total\",ROW_NUMBER() OVER(ORDER BY G.\"" + orderColumn + "\" " + (descendente ? "DESC" : "ASC") + ",G.\"rank\") AS \"rowNumber\"" + (menores > 0 ? ",ROW_NUMBER() OVER(ORDER BY CASE WHEN ROUND(G.\"current\",2)>0 THEN 0 ELSE 1 END,G.\"current\",G.\"rank\" DESC) AS \"lowRank\"" : "") + " FROM G CROSS JOIN Busqueda B WHERE " + AnalyticsBusqueda(vista) + " AND UPPER(COALESCE(" + campoNombre + ",'') || ' ' || COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoCodigo + ",'')) LIKE ? ESCAPE '\\' AND UPPER(COALESCE(" + campoNombre + ",'')) LIKE ? ESCAPE '\\')";
             if (soloTotal) {
                 return ConsultaAnalytics(sql + " SELECT COUNT(*) AS \"total\" FROM R",ps.ToArray());
             }
             ps.Add(new OdbcParameter("offset",OdbcType.Int){Value=(f.Pagina-1)*f.Tamano});
             ps.Add(new OdbcParameter("end",OdbcType.Int){Value=f.Pagina*f.Tamano});
-            return ConsultaAnalytics(sql + " SELECT * FROM R WHERE \"rowNumber\">? AND \"rowNumber\"<=? ORDER BY \"rowNumber\"", ps.ToArray());
+            if (menores > 0) ps.Add(new OdbcParameter("low",OdbcType.Int){Value=menores});
+            return ConsultaAnalytics(sql + " SELECT * FROM R WHERE (\"rowNumber\">? AND \"rowNumber\"<=?)" + (menores > 0 ? " OR (\"lowRank\"<=? AND ROUND(\"current\",2)>0)" : "") + " ORDER BY \"rowNumber\"", ps.ToArray());
         }
     }
 }

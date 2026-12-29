@@ -185,6 +185,7 @@ public static class GerenciaComercialTests
         Check(analyticsSql.Contains("\"agentKey\"") && analyticsSql.Contains("\"SlpCode\"") && analyticsSql.Contains("GROUP BY \"company\",\"code\",\"agent\""), "El filtro de agente usa empresa y código; la agrupación, el nombre como el original.");
         Check(analyticsSql.Contains("ROW_NUMBER()") && analyticsSql.Contains("COUNT(*) OVER()") && analyticsSql.Contains("\"rowNumber\">?"), "Paginación y conteo en SAP.");
         Check(analyticsSql.Contains("SUM(\"current\") AS \"baseCurrent\" FROM BaseVentas") && analyticsSql.Contains("H.\"CardCode\"<>'CL0149' AND S.\"SlpName\" NOT IN ('OTROS','EMPLEADOS')"), "Participación sobre el total visible y exclusiones fijas del original.");
+        Check(!analyticsSql.Contains("lowRank"), "Las demás consultas no calculan los de menor venta.");
         Check(ParametrosComerciales(0).Length == 12 && Convert.ToString(ParametrosComerciales(0)[4].Value) == "FAES|2" && Convert.ToInt32(ParametrosComerciales(0)[10].Value) == 25, "Filtros e índices de página parametrizados.");
         HanaHelper.Consultas.Clear();
         DatosPrueba().Analytics(analyticsFiltro, "general", orden:"current;DROP TABLE X");
@@ -237,6 +238,14 @@ public static class GerenciaComercialTests
         Check(HanaHelper.Consultas.Count==6 && HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?,?)")),"Perfil filtra ventas, tendencia, clientes, productos y conteos.");
         Check(HanaHelper.Consultas[3].Contains("'UNIDADES MIXTAS'") && HanaHelper.Consultas[3].Contains("GROUP BY \"company\",\"clientCode\"), G AS"),"El perfil trae los clientes con la misma consolidación que la vista Clientes.");
         Check(HanaHelper.Parametros.Skip(1).Select(ps=>ps.Where(p=>!p.ParameterName.StartsWith("gc")).ToArray()).All(ps=>ps.Skip(4).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106})),"Los cinco bloques del perfil comparten selección y períodos.");
+        Check(HanaHelper.Consultas.Count(sql=>sql.Contains("\"lowRank\""))==2,"Solo clientes y productos del perfil agregan los de menor venta, en la misma consulta.");
+        var ranking=new DataTable();ranking.Columns.Add("code");ranking.Columns.Add("rowNumber",typeof(int));ranking.Columns.Add("lowRank",typeof(int));ranking.Columns.Add("total",typeof(int));
+        for(int i=1;i<=12;i++)ranking.Rows.Add("R"+i,i<=10?i:i+20,33-(i<=10?i:i+20),32);
+        HanaHelper.Resultados.Enqueue(catalogo);HanaHelper.Resultados.Enqueue(new DataTable());HanaHelper.Resultados.Enqueue(new DataTable());HanaHelper.Resultados.Enqueue(ranking);HanaHelper.Resultados.Enqueue(ranking);HanaHelper.Resultados.Enqueue(new DataTable());
+        var perfilRanking=((System.Web.Mvc.JsonResult)controller.AnalyticsPerfil("BOLIK",desdeAvance,hastaAvance,"BOLIK|2",familias:"105")).Data;
+        Func<string,string> codigosDe=campo=>string.Join(",",((IEnumerable<Dictionary<string,object>>)perfilRanking.GetType().GetProperty(campo).GetValue(perfilRanking,null)).Select(r=>Convert.ToString(r["code"])));
+        foreach(string tramo in new[] {"clientes","productos"})
+            Check(codigosDe(tramo)=="R1,R2,R3,R4,R5,R6,R7,R8,R9,R10"&&codigosDe(tramo+"Menor")=="R12,R11","Mayor y menor venta separados, sin repetir y empezando por el menor: "+tramo);
         var datosExcel = new DataTable();
         datosExcel.Columns.Add("company",typeof(string));datosExcel.Columns.Add("current",typeof(decimal));datosExcel.Columns.Add("total",typeof(int));
         datosExcel.Rows.Add("BOLIK",1000m,1);
@@ -369,11 +378,14 @@ public static class GerenciaComercialTests
             Action<string,string,string,string,string,string,string,int,int,IList<int>> capturar=(nombre,vista,empresa,clienteTerm,agenteTerm,codigoTerm,productoTerm,pagina,tamano,familiasTerm)=>{
                 HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
                 var filtroEscenario=new GerenciaComercialDA.Filtro{Empresa=empresa,Desde=new DateTime(anio,1,1),Hasta=new DateTime(anio,1,31),Pagina=pagina,Tamano=tamano,Buscar=busquedasEscenario.ContainsKey(nombre)?busquedasEscenario[nombre]:""};
-                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,familiasTerm,nombre.StartsWith("count-"));
+                escenarioDal.Analytics(filtroEscenario,vista,agenteTerm,clienteTerm,codigoTerm,productoTerm,"current",true,familiasTerm,nombre.StartsWith("count-"),nombre.StartsWith("menores-")?2:0);
                 consultas.Add(new{nombre,sql=HanaHelper.Consultas[0],parametros=HanaHelper.Parametros[0].Select(p=>p.Value is DateTime?(object)((DateTime)p.Value).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):p.Value).ToArray()});
             };
             capturar("clientes","clientes","","","","","",1,100,null);
             capturar("clientes-agente","clientes","BOLIK","","BOLIK|2","","",1,100,null);
+            capturar("menores-clientes","clientes","BOLIK","","","","",1,2,null);
+            capturar("menores-productos","producto-agente","BOLIK","","BOLIK|2","","",1,2,null);
+            capturar("menores-familia","clientes","BOLIK","","BOLIK|2","","",1,2,new[]{106});
             capturar("clientes-producto","clientes","BOLIK","","BOLIK|2","","  p1 ",1,100,null);
             capturar("clientes-producto-nombre","clientes","BOLIK","","BOLIK|2","","producto uno",1,100,null);
             capturar("clientes-familia","clientes","BOLIK","","BOLIK|2","","",1,100,new[]{106});

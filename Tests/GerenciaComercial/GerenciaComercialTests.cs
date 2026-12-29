@@ -235,6 +235,7 @@ public static class GerenciaComercialTests
         for(int i=0;i<5;i++)HanaHelper.Resultados.Enqueue(new DataTable());
         controller.AnalyticsPerfil("BOLIK",desdeAvance,hastaAvance,"BOLIK|2",familias:"105,106");
         Check(HanaHelper.Consultas.Count==6 && HanaHelper.Consultas.Skip(1).All(sql=>sql.Contains("I.\"ItmsGrpCod\" IN (?,?)")),"Perfil filtra ventas, tendencia, clientes, productos y conteos.");
+        Check(HanaHelper.Consultas[3].Contains("'UNIDADES MIXTAS'") && HanaHelper.Consultas[3].Contains("GROUP BY \"company\",\"clientCode\"), G AS"),"El perfil trae los clientes con la misma consolidación que la vista Clientes.");
         Check(HanaHelper.Parametros.Skip(1).Select(ps=>ps.Where(p=>!p.ParameterName.StartsWith("gc")).ToArray()).All(ps=>ps.Skip(4).Take(4).Select(p=>Convert.ToInt32(p.Value)).SequenceEqual(new[] {105,106,105,106})),"Los cinco bloques del perfil comparten selección y períodos.");
         var datosExcel = new DataTable();
         datosExcel.Columns.Add("company",typeof(string));datosExcel.Columns.Add("current",typeof(decimal));datosExcel.Columns.Add("total",typeof(int));
@@ -373,6 +374,10 @@ public static class GerenciaComercialTests
             };
             capturar("clientes","clientes","","","","","",1,100,null);
             capturar("clientes-agente","clientes","BOLIK","","BOLIK|2","","",1,100,null);
+            capturar("clientes-producto","clientes","BOLIK","","BOLIK|2","","  p1 ",1,100,null);
+            capturar("clientes-producto-nombre","clientes","BOLIK","","BOLIK|2","","producto uno",1,100,null);
+            capturar("clientes-familia","clientes","BOLIK","","BOLIK|2","","",1,100,new[]{106});
+            capturar("clientes-producto-familia","clientes","BOLIK","","BOLIK|2","","producto uno",1,100,new[]{106});
             capturar("productos-codigo","productos","BOLIK","C1","","","",1,100,null);
             capturar("productos-nombre","productos","BOLIK","  cliente alfa  ","","","",1,100,null);
             capturar("productos-sin-cliente","productos","BOLIK","","","","",1,100,null);
@@ -456,6 +461,12 @@ public static class GerenciaComercialTests
         HanaHelper.Consultas.Clear();DatosPrueba().Analytics(bolikFiltro,"clientes");
         Check(HanaHelper.Consultas[0].Contains("GROUP BY \"company\",\"clientCode\"), G AS") && HanaHelper.Consultas[0].Contains("MIN(\"agent\")=MAX(\"agent\")"),"Una fila por cliente y empresa; varios agentes se detectan por su nombre.");
         Check(HanaHelper.Consultas[0].Contains("'UNIDADES MIXTAS'") && HanaHelper.Consultas[0].Contains("THEN SUM(\"qtyCurrent\") ELSE NULL END"),"Las unidades mixtas no producen cantidades combinadas.");
+        HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
+        DatosPrueba().Analytics(bolikFiltro,"clientes","BOLIK|2",producto:clienteTermino,familias:new[] {105});
+        var clienteParametros=ParametrosComerciales(0);
+        Check(HanaHelper.Consultas[0].Contains("FROM M CROSS JOIN P WHERE UPPER(COALESCE(M.\"code\",'')) LIKE ? ESCAPE '\\' OR UPPER(COALESCE(M.\"name\",'')) LIKE ?") && HanaHelper.Consultas[0].Contains("GROUP BY \"company\",\"clientCode\"), G AS"),"Clientes filtra código/nombre de producto antes de agrupar.");
+        Check(clienteParametros.Length==16 && Convert.ToInt32(clienteParametros[5].Value)==105 && clienteParametros.Skip(6).Take(2).All(p=>Convert.ToString(p.Value)=="%O'HARA\\%\\_\\\\%") && Convert.ToString(clienteParametros[8].Value)=="BOLIK|2" && Convert.ToString(clienteParametros[13].Value)=="%","Orden posicional ODBC: familias, producto y agente; el producto no se busca en el nombre del cliente.");
+        Check(!HanaHelper.Consultas[0].Contains("O'Hara") && System.Text.RegularExpressions.Regex.Matches(HanaHelper.Consultas[0],@"\?").Count==HanaHelper.Parametros[0].Length,"Producto comprado viaja como parámetro.");
         var mixtoExcel=new DataTable();
         mixtoExcel.Columns.Add("company");mixtoExcel.Columns.Add("code");mixtoExcel.Columns.Add("unit");mixtoExcel.Columns.Add("qtyCurrent",typeof(decimal));mixtoExcel.Columns.Add("current",typeof(decimal));mixtoExcel.Columns.Add("total",typeof(int));
         mixtoExcel.Rows.Add("BOLIK","C1","UNIDADES MIXTAS",DBNull.Value,160m,1);
@@ -466,6 +477,19 @@ public static class GerenciaComercialTests
             var hoja=libroCliente.Workbook.Worksheets["Clientes"];
             Check(Convert.ToString(hoja.Cells[4,1].Value)=="Cliente: alfa","Excel identifica el filtro de cliente.");
             Check(hoja.Cells[6,ColumnaExcel(hoja,"Cantidad actual")].Value==null && Convert.ToDouble(hoja.Cells[6,ColumnaExcel(hoja,"Venta año actual")].Value)==160d,"Excel conserva cantidad no aplicable vacía y venta numérica consolidada.");
+        }
+        HanaHelper.Resultados.Enqueue(catalogo);HanaHelper.Resultados.Enqueue(mixtoExcel);
+        var excelAgente=controller.AnalyticsExcel("clientes","BOLIK",desdeAvance,hastaAvance,"BOLIK|2",producto:"P1",familias:"105") as System.Web.Mvc.FileContentResult;
+        using(var libroAgente=new OfficeOpenXml.ExcelPackage(new System.IO.MemoryStream(excelAgente.FileContents)))
+            Check(Convert.ToString(libroAgente.Workbook.Worksheets["Clientes"].Cells[4,1].Value)=="Agente: BOLIK|2 · Familias: PT Empaques (105) · Producto: P1","Excel de clientes del agente identifica familias y producto.");
+        HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();HanaHelper.Resultados.Enqueue(catalogo);HanaHelper.Resultados.Enqueue(mixtoExcel);
+        var clientesFamilia=(System.Web.Mvc.JsonResult)crear().AnalyticsDetalle("clientes","BOLIK",desdeAvance,hastaAvance,"BOLIK|2",producto:"P1",familias:"105");
+        Check(Convert.ToInt32(clientesFamilia.Data.GetType().GetProperty("total").GetValue(clientesFamilia.Data,null))==1&&HanaHelper.Consultas.Count==2&&HanaHelper.Consultas[1].Contains("I.\"ItmsGrpCod\" IN (?)"),"El detalle de clientes acepta familias PT.");
+        foreach(string vistaSinFamilias in new[] {"productos","agentes","general"}) {
+            HanaHelper.Consultas.Clear();
+            var detalleRechazado=crear();detalleRechazado.AnalyticsDetalle(vistaSinFamilias,"BOLIK",desdeAvance,hastaAvance,familias:"105");
+            var excelRechazado=crear();excelRechazado.AnalyticsExcel(vistaSinFamilias,"BOLIK",desdeAvance,hastaAvance,familias:"105");
+            Check(detalleRechazado.Response.StatusCode==400&&excelRechazado.Response.StatusCode==400&&HanaHelper.Consultas.Count==0,"Familias fuera del perfil se rechazan sin consultar: "+vistaSinFamilias);
         }
         HanaHelper.Consultas.Clear();HanaHelper.Parametros.Clear();
         var buscarEspecial=(GerenciaComercialDA.Filtro)Invoke("AnalyticsFiltro","BOLIK",desdeAvance,hastaAvance,1,25,"50%_\\");

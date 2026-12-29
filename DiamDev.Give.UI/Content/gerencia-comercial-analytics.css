@@ -141,9 +141,10 @@
 .gca .gca-detail-filters { margin: 0 0 12px; border: 1px solid #dde7ef; border-radius: 7px; background: #fbfdff; }
 .gca .gca-detail-filters > summary { padding: 11px 14px; color: #365f83; font-size: 12px; font-weight: 700; }
 .gca .gca-advanced-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 0 14px 14px; }
-.gca .gca-advanced-filters :is(#clearFilters,#productClear) { align-self: end; }
-.gca .gca-product-filters { padding: 0 0 14px; }
-.gca #profileProductsTable td:nth-child(2) { min-width: 190px; white-space: normal; }
+.gca .gca-advanced-filters .gca-btn { align-self: end; }
+.gca .gca-profile-filters { padding: 0 0 14px; }
+.gca .gca-profile-detail + .gca-profile-detail { margin-top: 14px; }
+.gca .gca-profile-detail td:nth-child(2) { min-width: 190px; white-space: normal; }
 .gca .gca-filters-hint { color: #6d8398; font-size: 11px; margin: 0 0 13px; }
 .gca .gca-detail-table-wrap { max-height: 680px; min-height: 180px; }
 .gca .gca-detail-table-wrap th { position: sticky; top: 0; z-index: 1; }
@@ -237,7 +238,7 @@
     body.app-shell #main-content > .app-content-container { padding: 0 !important; border: 0; }
     .gca, .gca * { visibility: visible !important; }
     .gca { position: static; margin: 0; width: 100%; color: #153b61; background: #fff; container-type: normal; }
-    .gca .gca-navigation, .gca .gca-toolbar, .gca .gca-top-actions, .gca .gca-detail-actions, .gca .gca-detail-filters, .gca .gca-pagination, .gca .gca-text-button, .gca .gca-agent-profile-toolbar, .gca .gca-product-filters, .gca #productExport, .gca .gca-message { display: none !important; }
+    .gca .gca-navigation, .gca .gca-toolbar, .gca .gca-top-actions, .gca .gca-detail-actions, .gca .gca-detail-filters, .gca .gca-pagination, .gca .gca-text-button, .gca .gca-agent-profile-toolbar, .gca .gca-profile-filters, .gca .gca-profile-detail .gca-btn, .gca .gca-message { display: none !important; }
     .gca .gca-family-filter { display: none !important; }
     .gca .gca-print-context { display: block; margin: 0 0 12px; font-size: 10pt; }
     .gca .gca-table-scroll { overflow: visible; max-height: none; border: 0; }

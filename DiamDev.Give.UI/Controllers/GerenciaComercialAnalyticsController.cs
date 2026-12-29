@@ -96,7 +96,7 @@ namespace DiamDev.Give.UI.Controllers
                 if (!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(vista)) throw new ArgumentException("Vista inválida.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,pagina,Math.Min(100,tamano),buscar);
                 _datos.ValidarAgenteAnalytics(f.Empresa,agente);
-                if (!string.IsNullOrWhiteSpace(familias) && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al detalle de productos del perfil.");
+                if (!string.IsNullOrWhiteSpace(familias) && vista != "clientes" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica a los detalles de clientes y productos del perfil.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,false);
                 var tabla=_datos.Analytics(f,vista,agente,cliente,codigo,producto,orden,descendente,seleccion == null ? null : seleccion.Codigos);
                 int total=tabla.Rows.Count==0?0:Convert.ToInt32(tabla.Rows[0]["total"]);
@@ -128,7 +128,7 @@ namespace DiamDev.Give.UI.Controllers
                 var f=AnalyticsFiltro(empresa,desde,hasta,1,10);
                 _datos.ValidarAgenteAnalytics(f.Empresa,agente);
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,true);
-                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes-ranking",agente,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,familias:seleccion == null ? null : seleccion.Codigos)) });
+                return JsonGrande(new { ventas=Filas(_datos.Analytics(f,"agentes",agente,familias:seleccion == null ? null : seleccion.Codigos)), tendencia=Filas(_datos.Analytics(f,"tendencia",agente,familias:seleccion == null ? null : seleccion.Codigos)), clientes=Filas(_datos.Analytics(f,"clientes",agente,familias:seleccion == null ? null : seleccion.Codigos)), productos=Filas(_datos.Analytics(f,"producto-agente",agente,familias:seleccion == null ? null : seleccion.Codigos)), conteos=Filas(_datos.Analytics(f,"conteos",agente,familias:seleccion == null ? null : seleccion.Codigos)) });
             } catch(Exception ex) { return Error(ex); }
         }
         private sealed class AnalyticsColumna
@@ -174,7 +174,7 @@ namespace DiamDev.Give.UI.Controllers
                 if (vistas.Any(v=>!new[] {"general","agentes","clientes","productos","producto-agente"}.Contains(v))) throw new ArgumentException("Vista inválida.");
                 var f=AnalyticsFiltro(empresa,desde,hasta,1,MaximoAnalytics,buscar);
                 _datos.ValidarAgenteAnalytics(f.Empresa,agente);
-                if (!string.IsNullOrWhiteSpace(familias) && vista != "perfil-agente" && vista != "producto-agente") throw new ArgumentException("El filtro de familias se aplica al perfil o a su detalle de productos.");
+                if (!string.IsNullOrWhiteSpace(familias) && !new[] {"perfil-agente","clientes","producto-agente"}.Contains(vista)) throw new ArgumentException("El filtro de familias se aplica al perfil o a sus detalles de clientes y productos.");
                 var seleccion=AnalyticsSeleccionarFamilias(f.Empresa,agente,familias,vista == "perfil-agente");
                 using(var paquete=new ExcelPackage()) {
                     foreach(string dimension in vistas) {

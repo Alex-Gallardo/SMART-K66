@@ -39,7 +39,7 @@ window.fetch=async function(address){
      const products=codes.map(code=>({...product,company:'BOLIK',agentKey:'BOLIK|2',code:'P'+code,name:code==='105'?'Empaque':'Bolsa',current:code==='105'?1000:2000,previous:code==='105'?800:1500}));
      const sales={...agents[1],current:products.reduce((a,r)=>a+r.current,0),previous:products.reduce((a,r)=>a+r.previous,0)};
      data={ventas:[sales],tendencia:[{...sales,month:1}],clientes:products.map(r=>({...r,agentKey:undefined,total:products.length})),productos:products.map(r=>({...r,total:products.length})),clientesMenor:codes.map(c=>({code:'M'+c,name:'Menor '+c,current:90,previous:100})),productosMenor:codes.map(c=>({code:'N'+c,name:'Menor '+c,current:80,previous:40,qtyCurrent:1})),conteos:[{clients:codes.length+1,products:codes.length+2}]};
-   }else data={ventas:[agents[0]],tendencia:trend,clientes:[{...product,code:'C1',name:'Cliente <seguro>',agentKey:undefined,total:51}],productos:[{...product,total:51}],clientesMenor:[{code:'C8',name:'Cliente menor',current:95.5,previous:382},{code:'C9',name:'Cliente <nuevo>',current:1210,previous:0}],productosMenor:[],conteos:counts};
+   }else data={ventas:[agents[0]],tendencia:trend,clientes:[{...product,code:'C1',name:'Cliente <seguro>',agentKey:undefined,total:51}],productos:[{...product,total:51}],clientesMenor:[{code:'C8',name:'Cliente menor',current:95.5,previous:382},{code:'C9',name:'Cliente <nuevo>',current:1210,previous:0},{code:'C10',name:'Cliente estable',current:2000.1,previous:2000},{code:'C11',name:'Cliente con nota',current:2500,previous:-50}],productosMenor:[],conteos:counts};
    if(window.holdProfile){window.holdProfile=false;await new Promise(resolve=>window.releaseProfile=resolve);}
  }
  else if(u.pathname.includes('Detalle')){
@@ -185,17 +185,26 @@ $smoke = @'
  check(productTable()[0]==='Código|Producto|Unid. anterior|Venta año anterior|Unid. actual|Venta año actual|Diferencia|% Diferencia','Columnas del detalle de productos');
  check(productTable()[1]==='P1|Producto <seguro>|2|Q 100,000,000.50|3|Q 150,000,000.25|Q 50.00|+50.00%'&&!document.querySelector('#profileProductsTable seguro'),'Primera página de productos con texto seguro');
  check(productInfo()==='Mostrando 1–10 de 51'&&productPage()==='Página 1 de 6'&&document.querySelector('#productPrev').disabled&&!document.querySelector('#productNext').disabled&&!productExport.disabled,'Conteo y paginador de productos');
- const ranking=id=>[...document.querySelectorAll(id+' .gca-profile-rank')].map(r=>[r.querySelector('.gca-rank-num'),r.querySelector('strong'),r.querySelector('small'),r.querySelector('b'),r.querySelector('.gca-profile-rank-value small')].map(e=>e.textContent).join('|'));
+ const ranking=id=>[...document.querySelectorAll(id+' .gca-profile-rank')].map(r=>[r.querySelector('.gca-rank-num'),r.querySelector('strong'),r.querySelector('small'),r.querySelector('b'),r.querySelector('b+small'),r.querySelector('.gca-rank-chip')].map(e=>e.textContent).join('|'));
+ const rankSum=id=>document.querySelector(id+'Sum').textContent;
  const colorOf=id=>getComputedStyle(document.querySelector(id)).color;
- check(ranking('#profileCustomers').join()==='1|Cliente <seguro>|C1|Q 150.00M|+50.00%'&&ranking('#profileProducts').join()==='1|Producto <seguro>|P1 · 3 unidades|Q 150.00M|+50.00%','Mayor venta de clientes y productos');
- check(ranking('#profileCustomersLow').join()==='1|Cliente menor|C8|Q 95.50|-75.00%,2|Cliente <nuevo>|C9|Q 1.2K|Sin venta anterior'&&!document.querySelector('#profileCustomersLow nuevo'),'Menor venta de clientes con texto seguro y sin variación inventada');
+ check(ranking('#profileCustomers').join()==='1|Cliente <seguro>|C1|Q 150,000,000|Ant. 100,000,001|+50.0%'&&ranking('#profileProducts').join()==='1|Producto <seguro>|P1 · 3 unidades|Q 150,000,000|Ant. 100,000,001|+50.0%','Mayor venta de clientes y productos');
+ check(ranking('#profileCustomersLow').join(';')==='1|Cliente menor|C8|Q 95.50|Ant. 382.00|-75.0%;2|Cliente <nuevo>|C9|Q 1,210.00|Ant. 0.00|Sin ant.;3|Cliente estable|C10|Q 2,000.10|Ant. 2,000.00|0.0%;4|Cliente con nota|C11|Q 2,500.00|Ant. -50.00|N/D'&&!document.querySelector('#profileCustomersLow nuevo'),'Menor venta de clientes con texto seguro y sin variación inventada');
+ check(rankSum('#profileCustomers')==='1 cliente · Q 150.00M · 100.0% de la venta'&&rankSum('#profileProducts')==='1 producto · Q 150.00M · 100.0% de la venta'&&rankSum('#profileCustomersLow')==='4 clientes · Q 5.8K · <0.1% de la venta'&&rankSum('#profileProductsLow')==='','Suma de cada lista y su parte de la venta del agente');
  check(document.querySelector('#profileProductsLow').textContent==='Todos los productos con venta ya aparecen en Mayor venta.','Menor venta sin repetir los de mayor venta');
- check(colorOf('#profileCustomers .gca-rank-num')==='rgb(22, 114, 71)'&&colorOf('#profileCustomersLow .gca-rank-num')==='rgb(138, 87, 0)'&&colorOf('#profileCustomersLow .negative')==='rgb(184, 62, 73)'&&colorOf('#profileCustomers .positive')==='rgb(22, 114, 71)','Colores de mayor venta, menor venta y variación');
+ check(colorOf('#profileCustomers .gca-rank-num')==='rgb(22, 114, 71)'&&colorOf('#profileCustomersLow .gca-rank-num')==='rgb(138, 87, 0)'&&colorOf('#profileCustomersLow .gca-rank-chip.negative')==='rgb(184, 62, 73)'&&colorOf('#profileCustomers .gca-rank-chip.positive')==='rgb(22, 114, 71)'&&[...document.querySelectorAll('#profileCustomersLow .gca-rank-chip')].slice(1).every(e=>getComputedStyle(e).color==='rgb(82, 102, 122)'),'Colores de mayor venta, menor venta y variación');
  check(document.querySelector('#profileCustomers').getBoundingClientRect().top===document.querySelector('#profileCustomersLow').getBoundingClientRect().top||window.innerWidth<700||window.layoutCase.zoom>100,'Mayor y menor venta alineadas');
+ const edges=[...document.querySelectorAll('#profileCustomersLow .gca-profile-rank')].map(r=>[r.querySelector('b').getBoundingClientRect().right,r.querySelector('.gca-rank-chip').getBoundingClientRect().right,r.getBoundingClientRect().height]);
+ check(edges.every(e=>e.every((v,i)=>Math.abs(v-edges[0][i])<1)),'Importes y cambios alineados en filas iguales');
+ check([...document.querySelectorAll('.gca-profile-rank :is(b,b+small)')].every(e=>e.scrollWidth<=e.clientWidth+1),'Importes completos en los rankings');
+ const desktop=window.innerWidth>=1024&&window.layoutCase.zoom===100,middle=e=>{const r=e.getBoundingClientRect();return (r.top+r.bottom)/2;};
+ check(!desktop||['client','product'].every(id=>['Filter','Clear','Export'].every(k=>Math.abs(middle(document.querySelector('#'+id+k))-middle(document.querySelector('#'+id+'Search')))<2)),'Filtros y Excel de cada detalle en una sola línea');
+ const positionCard=document.querySelector('.gca-profile-position').getBoundingClientRect(),positionRow=document.querySelector('#profilePosition .gca-company-row:last-child').getBoundingClientRect();
+ check(positionCard.bottom-positionRow.bottom<20,'Posición ocupa toda su tarjeta');
  const profileOrder=['#profileKpis','#profileTrend','#profileCustomers','#profileCustomersLow','#profileClientsTable','#profileProducts','#profileProductsLow','#profileProductsTable'].map(id=>document.querySelector(id));
  check(profileOrder.every((e,i)=>!i||profileOrder[i-1].compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING),'Perfil ordenado por clientes y productos');
  const kpiGrid=document.querySelector('#profileKpis').getBoundingClientRect(),kpiCards=[...document.querySelectorAll('#profileKpis .gca-kpi')].map(e=>e.getBoundingClientRect());
- check(Math.abs(kpiCards[4].right-kpiGrid.right)<2&&(window.innerWidth<1366||window.layoutCase.zoom>100||kpiCards.every(r=>Math.abs(r.top-kpiCards[0].top)<2)),'Indicadores sin huecos y en una fila en escritorio');
+ check(Math.abs(kpiCards[4].right-kpiGrid.right)<2&&(!desktop||kpiCards.every(r=>Math.abs(r.top-kpiCards[0].top)<2)),'Indicadores sin huecos y en una fila en escritorio');
  check(document.querySelector('#profileName').textContent==='Nombre repetido'&&document.querySelector('#profilePeriod').textContent.startsWith('FAES / ESCOCESA · código 1 · '),'Encabezado único con el agente elegido');
  const profilesBefore=profileCalls(),ranksBefore=document.querySelector('#profileCustomersLow').innerHTML+document.querySelector('#profileProducts').innerHTML;
  document.querySelector('#productNext').click();await wait();
@@ -265,7 +274,7 @@ $smoke = @'
  check(productTable().length===2&&productTable()[1].startsWith('P105|')&&productInfo()==='Mostrando 1–1 de 1'&&clientTable().length===2&&clientTable()[1].startsWith('P105|'),'Detalles filtrados por familia');
  check(document.querySelector('#profileTrend svg').textContent.includes('1,000'),'Tendencia filtrada');
  check(document.querySelectorAll('#profileCustomers .gca-profile-rank').length===1,'Ranking de clientes filtrado');
- check(ranking('#profileCustomersLow').join()==='1|Menor 105|M105|Q 90.00|-10.00%'&&ranking('#profileProductsLow').join()==='1|Menor 105|N105 · 1 unidad|Q 80.00|+100.00%','Menor venta filtrada por familia');
+ check(ranking('#profileCustomersLow').join()==='1|Menor 105|M105|Q 90.00|Ant. 100.00|-10.0%'&&ranking('#profileProductsLow').join()==='1|Menor 105|N105 · 1 unidad|Q 80.00|Ant. 40.00|+100.0%','Menor venta filtrada por familia');
  check(document.querySelectorAll('#profileKpis .gca-kpi-value')[3].textContent==='2','Conteo de clientes filtrado');
  family('105').click();await wait();check(family('105').checked,'No permite desmarcar última familia');
  document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('PT Empaques (105)')&&!document.querySelector('#printContext').textContent.includes('PT Bolsas'),'Impresión identifica familias seleccionadas');

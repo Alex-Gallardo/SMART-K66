@@ -209,15 +209,24 @@ const productTable=profileTable({id:'product',table:'#profileProductsTable',view
 const profileTables=[clientTable,productTable];
 function renderProfileTrend(){drawTrend('#profileTrend',liveData['agente-tendencia']);}
 // Mayor y menor venta del perfil; el color se acompaña de título, ícono y signo para que también se entienda impreso.
-function rankChange(r){const g=growth(r);return g===null?'<small>Sin venta anterior</small>':'<small class="'+(r.current>=r.previous?'positive':'negative')+'">'+pct(g)+'</small>';}
-function renderProfileRank(selector,items,empty){
- const max=Math.max(1,...items.map(r=>r.current));
- $(selector).innerHTML=items.length?items.map((r,i)=>`<div class="gca-profile-rank"><span class="gca-rank-num">${i+1}</span><div class="gca-profile-rank-info"><strong title="${safe(r.name)}">${safe(r.name)}</strong><small>${safe(r.detail)}</small><div class="gca-bar-track"><div class="gca-bar-fill" style="width:${Math.max(0,r.current/max*100)}%"></div></div></div><div class="gca-profile-rank-value"><b title="${money(r.current)}">${r.current<1000?money(r.current):shortMoney(r.current)}</b>${rankChange(r)}</div></div>`).join(''):'<p class="gca-subtle">'+empty+'</p>';
+function rankChange(r){
+ const g=growth(r),chip=(tone,text,title)=>'<span class="gca-rank-chip '+tone+'" title="'+title+'">'+text+'</span>';
+ if(g===null)return chip('','Sin ant.','Sin venta en el período comparable');
+ if(r.previous<0)return chip('','N/D','El período comparable cerró en negativo');
+ if(Math.abs(g)<.05)return chip('','0.0%',pct(g));
+ return chip(g>0?'positive':'negative',g>=1e4?'&gt;9,999%':(g>0?'+':'')+g.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})+'%',pct(g));
 }
-function renderProfileRanks(selector,top,low,noun,detail){
+function renderProfileRank(selector,items,low,noun,sales,empty){
+ // Los centavos se muestran en toda la lista o en ninguna fila, para comparar importes de un vistazo.
+ const cents=low||items.some(r=>r.current<1000),plain=n=>cents?money(n).slice(currency.length+1):(Math.round(n)||0).toLocaleString('en-US');
+ const sum=total(items,'current'),share=sales>0?100*sum/sales:null;
+ $(selector+'Sum').textContent=items.length?items.length+' '+(items.length===1?noun.slice(0,-1):noun)+' · '+shortMoney(sum)+(share===null||share>100.05?'':' · '+(share<.1?'<0.1':share.toFixed(1))+'% de la venta'):'';
+ $(selector).innerHTML=items.length?'<table class="gca-rank-table"><thead><tr><th scope="col">#</th><th scope="col">'+(noun==='clientes'?'Cliente':'Producto')+'</th><th scope="col" class="number">Venta</th><th scope="col" class="number">Cambio</th></tr></thead><tbody>'+items.map((r,i)=>`<tr class="gca-profile-rank"><td class="gca-rank-num">${i+1}</td><td><strong title="${safe(r.name)}">${safe(r.name)}</strong><small>${safe(r.detail)}</small></td><td class="number"><b title="${money(r.current)}">${currency} ${plain(r.current)}</b><small title="Año anterior: ${money(r.previous)}">Ant. ${plain(r.previous)}</small></td><td class="number">${rankChange(r)}</td></tr>`).join('')+'</tbody></table>':'<p class="gca-subtle">'+empty+'</p>';
+}
+function renderProfileRanks(selector,top,low,noun,sales,detail){
  const add=r=>({...r,detail:detail(r)}),none='Sin ventas en este período.',high=top.filter(r=>r.current>0).map(add);
- renderProfileRank(selector,high,none);
- renderProfileRank(selector+'Low',low.map(add),high.length?'Todos los '+noun+' con venta ya aparecen en Mayor venta.':none);
+ renderProfileRank(selector,high,false,noun,sales,none);
+ renderProfileRank(selector+'Low',low.map(add),true,noun,sales,high.length?'Todos los '+noun+' con venta ya aparecen en Mayor venta.':none);
 }
 function renderProfileHeading(agent){
  $('#profileToolbar').classList.toggle('has-agent',!!agent);
@@ -288,12 +297,12 @@ async function renderAgentProfile(){
  liveData.clientes=normalize(data.clientes).map(r=>({...r,agentKey:key}));liveData['producto-agente']=normalize(data.productos);profileCounts=data.conteos||[];$('#profileContent').hidden=false;profileStatus('');
  const sales=normalize(data.ventas);const current=total(sales,'current'),previous=total(sales,'previous');
 
- const metrics=[['▤','Venta actual',money(current),'Período seleccionado'],['▥','Venta anterior',money(previous),'Período comparable'],['↗','Crecimiento',pct(growth({current,previous})),money(current-previous)+' de diferencia'],['♧','Clientes con compras',number(total(profileCounts,'clients')),'Clientes distintos por empresa'],['◇','Productos vendidos',number(total(profileCounts,'products')),'Artículos distintos por empresa']];
+ const metrics=[['▤','Venta actual',money(current),'Período seleccionado'],['▥','Venta anterior',money(previous),'Período comparable'],['↗','Crecimiento',pct(growth({current,previous})),money(current-previous)+' de diferencia'],['♧','Clientes con compras',number(total(profileCounts,'clients')),'Distintos por empresa'],['◇','Productos vendidos',number(total(profileCounts,'products')),'Distintos por empresa']];
  $('#profileKpis').innerHTML=metrics.map(([ico,label,value,sub])=>`<article class="gca-kpi"><div class="gca-kpi-head"><span class="gca-kpi-icon">${metricIcon(ico)}</span>${label}</div><div class="gca-kpi-value">${metricValue(value)}</div><div class="gca-kpi-foot">${sub}</div></article>`).join('');
  renderProfileTrend();
  renderProfilePosition(agent);
- renderProfileRanks('#profileCustomers',profileItems('clientes'),normalize(data.clientesMenor),'clientes',r=>r.code);
- renderProfileRanks('#profileProducts',profileItems('producto-agente'),normalize(data.productosMenor),'productos',r=>r.code+' · '+number(r.qtyCurrent)+(r.qtyCurrent===1?' unidad':' unidades'));
+ renderProfileRanks('#profileCustomers',profileItems('clientes'),normalize(data.clientesMenor),'clientes',current,r=>r.code);
+ renderProfileRanks('#profileProducts',profileItems('producto-agente'),normalize(data.productosMenor),'productos',current,r=>r.code+' · '+number(r.qtyCurrent)+(r.qtyCurrent===1?' unidad':' unidades'));
  profileTables.forEach(t=>t.refresh());
  profileReady=true;$('#profileExport').disabled=false;
 }catch(e){if(serial===profileSerial){invalidateProfile();profileStatus('No fue posible cargar este perfil.');toast(e.message);}}

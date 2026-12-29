@@ -117,6 +117,11 @@ assert.equal(rows("count-producto")[0].total,2);assert.equal(rows("count-vacio")
 // Una nota de crédito sin factura y un residuo menor a un centavo no son "menor venta".
 document("SBOBOLIK",y,"C5","Cliente Nota",2,[["P1","UN",1,15]],{credit:true});document("SBOBOLIK",y,"C6","Cliente Residuo",2,[["P1","UN",1,0.004]]);document("SBOBOLIK",y,"C7","Cliente Menor",2,[["P1","UN",1,0.5]]);
 assert.deepEqual(lowOrder(rows("menores-clientes")),["C7","CL%_\\42"],"Solo cuentan importes mayores a cero.");
+// Las bonificaciones no compiten por Menor venta, pero siguen en la tabla y en su conteo.
+for(const [code,name] of [["P3","Producto tres"],["P4","Regla con bonificacion"],["PB1","BONIFICACION LAPIZ"],["PB2","Bonificación regla"]])db.prepare('INSERT INTO "SBOBOLIK"."OITM" VALUES (?,?,105,?)').run(code,name,"UN");
+document("SBOBOLIK",y,"C1","Cliente Alfa",2,[["PB1","UN",1,1],["PB2","UN",1,2],["P3","UN",1,3],["P4","UN",1,4]]);
+const sinBonos=rows("menores-productos");assert.deepEqual(lowOrder(sinBonos),["P3","P4"],"Menor venta omite los productos que empiezan con BONIFICACION, con o sin tilde.");
+assert.deepEqual(sinBonos.filter(r=>r.rowNumber<=2).map(r=>r.code),["P1","P2"]);assert.ok(sinBonos.every(r=>r.total===6),"El conteo de la tabla incluye las bonificaciones.");
 // Consultas operativas: SQLite analiza la gramática antes de resolver nombres. Solo se admite que falten objetos de SAP.
 const malformadas=fixture.sintaxis.map(({nombre,sql})=>{
  try{db.prepare(sql);return null;}catch(e){return /^no such (table|column|function)/.test(e.message)?null:nombre+": "+e.message;}

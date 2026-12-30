@@ -9,6 +9,14 @@ const migration = fs.readFileSync(path.join(project, "SqlMigrations/GerenciaCome
 assert.doesNotMatch(layout, /Url\.Action\("Index",\s*"GerenciaComercial"\)/, "El layout no debe publicar el enlace a todos los usuarios");
 assert.match(menu, /Url\.Action\(Item\.Action,\s*Item\.Controller\)/, "Un menú raíz con acción debe ser navegable");
 assert.match(migration, /Control\.GerenciaComercial\.Ver/);
+const csproj = fs.readFileSync(path.join(project, "DiamDev.Give.UI/DiamDev.Give.UI.csproj"), "utf8");
+for (const name of ["Index", "Operaciones"]) {
+    const view = fs.readFileSync(path.join(project, "DiamDev.Give.UI/Views/GerenciaComercial/" + name + ".cshtml"), "utf8");
+    const assets = [...view.matchAll(/~\/((?:Content|Scripts)\/[^"?]+)/g)].map(m => m[1]);
+    assert(assets.some(a => a.endsWith("espera.js")) && assets.some(a => a.endsWith("espera.css")), name + " carga la ventana de espera");
+    assert(assets.findIndex(a => a.endsWith("espera.js")) === assets.findIndex(a => a.endsWith(".js")), name + " carga la ventana antes que los demás scripts");
+    for (const asset of assets) assert(csproj.includes('<Content Include="' + asset.replace(/\//g, "\\") + '" />'), asset + " debe publicarse con el proyecto");
+}
 assert.doesNotMatch(migration, /INSERT\s+(?:INTO\s+)?dbo\.Rol_Permiso/i, "El permiso no debe asignarse a roles por defecto");
 
 class Element {
@@ -72,14 +80,26 @@ async function fetchMock(url) {
     const data = endpoint === "/resumen" ? summary : endpoint === "/detalle" ? detail : { filas: [{ Empresa: "FAES", Codigo: "123", Nombre: "Cliente", Tipo: "Factura", Fuente: "SAP", Fecha: "2026-10-27", Moneda: "GTQ", Importe: 112 }], total: 1 };
     return { ok: true, redirected: false, json: async () => data };
 }
+// Sustituto de la ventana de carga: cuenta las esperas abiertas y las mostradas.
+const waits = { open: 0, total: 0, downloads: [] };
+const espera = {
+    iniciar() { waits.open++; waits.total++; let done = false; return () => { if (!done) { done = true; waits.open--; } }; },
+    descartar() { waits.dismissed = (waits.dismissed || 0) + 1; },
+    async descargar(address, name) { waits.downloads.push([address, name]); }
+};
 const source = fs.readFileSync(path.join(__dirname, "../../DiamDev.Give.UI/Scripts/App/gerencia-comercial.js"), "utf8");
-vm.runInNewContext(source, { document, window: { location: {} }, fetch: fetchMock, URLSearchParams, Intl, Date, setTimeout, clearTimeout });
+vm.runInNewContext(source, { document, window: { location: {}, GerenciaComercialEspera: espera }, fetch: fetchMock, URLSearchParams, Intl, Date, setTimeout, clearTimeout });
 
 (async () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.match(nodes["gc-kpis"].textContent, /GTQ 1,500\.00/);
     assert.match(nodes["gc-kpis"].textContent, /USD 10\.00/);
     assert.match(nodes["gc-companies"].textContent, /GRACO/);
+    assert(waits.total >= 2 && waits.open === 0, "Resumen y listado muestran la ventana de carga y la cierran");
+    const shown = waits.total, listed = listCalls;
+    nodes["gc-search"].fire("input"); await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(listCalls, listed + 1, "El buscador consulta después de la pausa");
+    assert.equal(waits.total, shown, "Escribir en el buscador no muestra la ventana de carga");
     const before = listCalls;
     for (const type of ["productos", "clientesSql", "productosSql"]) {
         tabs.find(tab => tab.getAttribute("data-type") === type).fire("click");
@@ -94,6 +114,8 @@ vm.runInNewContext(source, { document, window: { location: {} }, fetch: fetchMoc
     const action = nodes["gc-rows"].children[0].children.at(-1).children[0];
     action.fire("click");
     await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(waits.total, shown + 2, "Cambiar de pestaña y abrir un detalle muestran la ventana de carga");
+    assert.equal(waits.open, 0);
     assert.match(nodes["gc-modal-body"].textContent, /Documento y cliente/);
     assert.match(nodes["gc-modal-body"].textContent, /Artículo/);
     assert.doesNotMatch(nodes["gc-modal-body"].textContent, /BASEVAT/);
@@ -110,7 +132,7 @@ vm.runInNewContext(source, { document, window: { location: {} }, fetch: fetchMoc
             }
             return fetchMock(url);
         };
-        vm.runInNewContext(source,{document,window:{location:{}},fetch:accessFetch,URLSearchParams,Intl,Date,setTimeout,clearTimeout,Event:class{constructor(type){this.type=type;}}});
+        vm.runInNewContext(source,{document,window:{location:{},GerenciaComercialEspera:espera},fetch:accessFetch,URLSearchParams,Intl,Date,setTimeout,clearTimeout,Event:class{constructor(type){this.type=type;}}});
         assert.deepEqual(accessCalls,["/alcance"],"Las fuentes esperan a que se valide Usuario_Empresa.");
         release();await new Promise(resolve=>setTimeout(resolve,0));
         if(allowed){

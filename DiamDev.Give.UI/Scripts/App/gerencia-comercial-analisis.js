@@ -2,6 +2,7 @@
     "use strict";
     var root = document.getElementById("gc");
     if (!root) return;
+    var espera = window.GerenciaComercialEspera;
     var get = function (id) { return document.getElementById(id); };
     var state = { dimension: "agentes", page: 1, size: 25, total: 0, serverTotal: 0, request: 0, rows: [], previousFrom: "", previousTo: "" };
     var node = function (tag, className, value) { var n = document.createElement(tag); if (className) n.className = className; if (value !== undefined) n.textContent = value; return n; };
@@ -16,7 +17,12 @@
         return p;
     }
     function endpoint(kind, extra) { return root.getAttribute("data-" + kind) + "?" + filters(extra).toString(); }
-    async function read(kind, extra) {
+    // silent: consultas al escribir en el buscador; la ventana de carga quitaría el foco del campo.
+    async function read(kind, extra, silent) {
+        var terminar = silent ? function () { } : espera.iniciar();
+        try { return await leer(kind, extra); } finally { terminar(); }
+    }
+    async function leer(kind, extra) {
         var response = await fetch(endpoint(kind, extra), { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store" });
         if (response.redirected && response.url.toLowerCase().indexOf("login") !== -1) { window.location.href = response.url; throw new Error("La sesión terminó."); }
         var result;
@@ -24,7 +30,7 @@
         if (!response.ok) throw new Error(result.error || "No se pudo consultar el análisis.");
         return result;
     }
-    function status(message, error) { var e = get("gc-analysis-status"); e.textContent = message; e.classList.toggle("is-error", !!error); }
+    function status(message, error, busy) { var e = get("gc-analysis-status"); e.textContent = message; e.classList.toggle("is-error", !!error); e.classList.toggle("gce-linea", !!busy); }
     function td(row, content, className) { var cell = node("td", className, content); row.appendChild(cell); return cell; }
     function changeLabel(row) {
         var label = percent(row.Variacion);
@@ -75,18 +81,18 @@
         get("gc-analysis-prev").disabled = state.page <= 1; get("gc-analysis-next").disabled = last >= state.total;
         status("Comparación: " + state.previousFrom + " a " + state.previousTo + " vs. " + get("gc-desde").value + " a " + get("gc-hasta").value + (data.advertencia ? " · " + data.advertencia : ""), false);
     }
-    async function load() {
+    async function load(silent) {
         if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         var request = ++state.request;
-        status("Consultando SAP HANA…", false);
-        try { var data = await read("comparativo"); if (request === state.request) render(data); }
+        status("Consultando SAP HANA…", false, true);
+        try { var data = await read("comparativo", null, silent === true); if (request === state.request) render(data); }
         catch (error) { if (request === state.request) { get("gc-analysis-rows").replaceChildren(); get("gc-fronts").replaceChildren(); status(error.message, true); } }
     }
     function historyClose() { get("gc-history-modal").hidden = true; document.body.style.overflow = ""; }
     async function showHistory(row) {
         var modal = get("gc-history-modal"), body = get("gc-history-body");
         get("gc-history-title").textContent = row.Empresa + " · " + value(row.Nombre) + " · " + value(row.Codigo);
-        modal.hidden = false; document.body.style.overflow = "hidden"; body.replaceChildren(node("p", "gc-empty", "Cargando histórico…"));
+        modal.hidden = false; document.body.style.overflow = "hidden"; body.replaceChildren(node("p", "gc-empty gce-linea", "Cargando histórico…"));
         try {
             var data = await read("historico", { dimension: state.dimension, empresa: row.Empresa, codigo: row.Codigo, hasta: get("gc-hasta").value, moneda: row.Moneda });
             if (modal.hidden) return;
@@ -122,7 +128,7 @@
     async function report(mode) {
         var company = get("gc-empresa").value, code = get("gc-moneda").value;
         if (!company || !code) { status("Seleccione una empresa y una moneda para generar el informe ejecutivo.", true); get("gc-empresa").focus(); return; }
-        var button = get(mode === "money" ? "gc-report-money" : "gc-report-percent"); button.disabled = true; status("Preparando informe ejecutivo…", false);
+        var button = get(mode === "money" ? "gc-report-money" : "gc-report-percent"); button.disabled = true; status("Preparando informe ejecutivo…", false, true);
         try {
             var requests = [
                 read("comparativo", { dimension: "agentes", buscar: "", orden: "actual", pagina: 1, tamano: 1000 }),
@@ -158,23 +164,24 @@
             reportBox.appendChild(reportTable("Productos con mayor caída", all[4].filas || [], mode, "productos"));
             reportBox.appendChild(node("footer", "", "Fuente: SAP HANA · Facturas menos notas de crédito · Fecha de documento · " + new Date().toLocaleString("es-GT") + ". GTQ y USD se analizan por separado. Productos: importes de líneas sin impuesto; pueden diferir del encabezado por ajustes."));
             reportBox.hidden = false; status("Informe listo. Use el diálogo para imprimirlo o guardarlo como PDF.", false);
-            window.print();
+            espera.descartar(); window.print();
         } catch (error) { status(error.message, true); }
         finally { button.disabled = false; }
     }
     async function exportAnalysis() {
         var button = get("gc-analysis-export"); button.disabled = true;
+        var terminar = espera.iniciar("Preparando el archivo");
         try {
             var response = await fetch(endpoint("exportar-comparativo"), { credentials: "same-origin", cache: "no-store" });
             if (!response.ok) throw new Error("No se pudo exportar el comparativo. Aplique filtros si supera 10,000 filas.");
             var blob = await response.blob(), url = URL.createObjectURL(blob), link = node("a"); link.href = url; link.download = "comparativo-" + state.dimension + "-" + get("gc-hasta").value + ".xlsx"; document.body.appendChild(link); link.click(); link.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        } catch (error) { status(error.message, true); } finally { button.disabled = false; }
+        } catch (error) { status(error.message, true); } finally { terminar(); button.disabled = false; }
     }
     root.querySelectorAll("[data-analysis]").forEach(function (button) { button.addEventListener("click", function () { state.dimension = button.getAttribute("data-analysis"); state.page = 1; get("gc-analysis-front-label").hidden = state.dimension !== "agentes"; root.querySelectorAll("[data-analysis]").forEach(function (tab) { tab.classList.toggle("is-active", tab === button); tab.setAttribute("aria-selected", tab === button ? "true" : "false"); }); get("gc-analysis-order").value = state.dimension === "productos" ? "cantidad" : "actual"; load(); }); });
     get("gc-filters").addEventListener("submit", function () { state.page = 1; load(); });
     root.querySelectorAll("[data-period]").forEach(function (button) { button.addEventListener("click", function () { if (button.getAttribute("data-period") !== "custom") { state.page = 1; setTimeout(load, 0); } }); });
     get("gc-refresh").addEventListener("click", load);
-    var timer; get("gc-analysis-search").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { state.page = 1; load(); }, 350); });
+    var timer; get("gc-analysis-search").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { state.page = 1; load(true); }, 350); });
     get("gc-analysis-order").addEventListener("change", function () { state.page = 1; load(); });
     get("gc-analysis-front").addEventListener("change", function () { state.page = 1; if (state.dimension === "agentes") render({ filas: state.rows, total: state.serverTotal }); });
     get("gc-analysis-size").addEventListener("change", function () { state.size = Number(this.value); state.page = 1; load(); });

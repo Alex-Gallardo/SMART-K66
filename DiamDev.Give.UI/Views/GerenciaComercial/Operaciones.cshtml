@@ -5,6 +5,7 @@
 @section styles {
     <link href="@Url.Content("~/Content/gerencia-comercial.css?v=5")" rel="stylesheet" />
     <link href="@Url.Content("~/Content/gerencia-comercial-avances.css?v=1")" rel="stylesheet" />
+    <link href="@Url.Content("~/Content/gerencia-comercial-espera.css?v=1")" rel="stylesheet" />
 }
 
 <div class="gc" id="gc" data-access-state="loading" data-alcance="@Url.Action("Alcance")" data-resumen="@Url.Action("Resumen")" data-listar="@Url.Action("Listar")" data-detalle="@Url.Action("Detalle")" data-exportar="@Url.Action("Exportar")" data-comparativo="@Url.Action("Comparativo")" data-historico="@Url.Action("Historico")" data-exportar-comparativo="@Url.Action("ExportarComparativo")" data-avances="@Url.Action("Avances")" data-exportar-avances="@Url.Action("ExportarAvances")" data-pdf-avances="@Url.Action("PdfAvances")">
@@ -172,7 +173,8 @@
 <div id="gc-report" class="gc-report" hidden></div>
 
 @section scripts {
-    <script src="@Url.Content("~/Scripts/App/gerencia-comercial.js?v=5")"></script>
-    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analisis.js?v=2")"></script>
-    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-avances.js?v=3")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-espera.js?v=1")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial.js?v=6")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-analisis.js?v=3")"></script>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-avances.js?v=4")"></script>
 }

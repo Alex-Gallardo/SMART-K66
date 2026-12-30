@@ -2,6 +2,7 @@
     "use strict";
     var root = document.getElementById("gc");
     if (!root) return;
+    var espera = window.GerenciaComercialEspera;
     var get = function (id) { return document.getElementById(id); };
     var today = new Date();
     var serial = 0;
@@ -62,6 +63,7 @@
         state.data = null;
         clearResults();
         setStatus("Consultando ventas y unidades de SAP HANA…", false);
+        var terminar = espera.iniciar();
         var query = new URLSearchParams({ empresa: get("gc-advance-company").value, moneda: get("gc-advance-currency").value, rangos: state.periods.map(function (p) { return p.desde + "," + p.hasta; }).join("|") });
         try {
             var response = await fetch(root.getAttribute("data-avances") + "?" + query.toString(), { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store" });
@@ -72,10 +74,12 @@
             state.data = data; render();
             setStatus("Datos consultados: " + data.actualizado + (data.advertencia ? " · " + data.advertencia : ""), false);
         } catch (error) { if (request === state.request) { state.data = null; clearResults(); setStatus(error.message, true); } }
+        finally { terminar(); }
     }
     async function exportExcel() {
         try { validate(); } catch (error) { setStatus(error.message, true); return; }
         var button = get("gc-advance-export"); button.disabled = true;
+        var terminar = espera.iniciar("Preparando el archivo");
         var query = new URLSearchParams({ empresa: get("gc-advance-company").value, moneda: get("gc-advance-currency").value, rangos: state.periods.map(function (p) { return p.desde + "," + p.hasta; }).join("|") });
         try {
             var response = await fetch(root.getAttribute("data-exportar-avances") + "?" + query.toString(), { credentials: "same-origin", cache: "no-store" });
@@ -85,15 +89,16 @@
             link.href = objectUrl; link.download = "avances-" + get("gc-advance-company").value.toLowerCase() + ".xlsx";
             document.body.appendChild(link); link.click(); link.remove(); setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
         } catch (error) { setStatus(error.message, true); }
-        finally { button.disabled = false; }
+        finally { terminar(); button.disabled = false; }
     }
-    function exportPdf(inline) {
+    async function exportPdf(inline) {
         try { validate(); } catch (error) { setStatus(error.message, true); return; }
         var query = new URLSearchParams({ empresa: get("gc-advance-company").value, moneda: get("gc-advance-currency").value, rangos: state.periods.map(function (p) { return p.desde + "," + p.hasta; }).join("|"), inline: inline ? "true" : "false" });
         var address = root.getAttribute("data-pdf-avances") + "?" + query.toString();
         setStatus(inline ? "Abriendo el PDF para imprimir…" : "Descargando el informe PDF…", false);
-        if (inline) window.open(address, "_blank");
-        else window.location.href = address;
+        if (inline) { window.open(address, "_blank"); return; }
+        try { await espera.descargar(address, "avances.pdf"); setStatus("Informe PDF descargado.", false); }
+        catch (error) { setStatus(error.message, true); }
     }
     function model() {
         var n = state.periods.length, agents = {}, total = Array(n).fill(0);

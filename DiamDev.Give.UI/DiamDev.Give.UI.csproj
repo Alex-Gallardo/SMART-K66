@@ -658,6 +658,19 @@
     <Content Include="App_Data\backlog.sql" />
     <Content Include="App_Data\otif.sql" />
     <Content Include="App_Data\dashboard_v2.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_cambios_respaldo.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_entregas.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_entregas_abiertas.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_facturas.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_facturas_encabezado.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_facturas_entregas.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_reserva.sql" />
+    <Content Include="App_Data\RutasFacturacion\hana_traslados.sql" />
+    <Content Include="App_Data\RutasFacturacion\rutas_cambios.sql" />
+    <Content Include="App_Data\RutasFacturacion\rutas_dia.sql" />
+    <Content Include="App_Data\RutasFacturacion\rutas_documentos.sql" />
+    <Content Include="App_Data\RutasFacturacion\rutas_motoristas.sql" />
+    <Content Include="App_Data\RutasFacturacion\rutas_pendientes.sql" />
     <Content Include="dashboard.sql" />
     <Content Include="DeliveryModel.Context.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
@@ -782,11 +795,14 @@
     <Content Include="Views\GerenciaComercial\Operaciones.cshtml" />
     <Content Include="Content\gerencia-comercial-analytics.css" />
     <Content Include="Content\gerencia-comercial-espera.css" />
+    <Content Include="Content\rutas-facturacion.css" />
     <Content Include="Scripts\App\gerencia-comercial-analytics.js" />
     <Content Include="Scripts\App\gerencia-comercial-espera.js" />
+    <Content Include="Scripts\App\rutas-facturacion.js" />
     <Content Include="Views\Backlog\Index.cshtml" />
     <Content Include="Views\OTIF\Index.cshtml" />
     <Content Include="Views\ProduccionV2\Index.cshtml" />
+    <Content Include="Views\RutasFacturacion\Index.cshtml" />
     <Content Include="Web.config">
       <SubType>Designer</SubType>
     </Content>
@@ -894,6 +910,7 @@
     <Compile Include="Controllers\BacklogController.cs" />
     <Compile Include="Controllers\OTIFController.cs" />
     <Compile Include="Controllers\ProduccionV2Controller.cs" />
+    <Compile Include="Controllers\RutasFacturacionController.cs" />
     <Compile Include="Controllers\Pedido_Tipo_K66Controller.cs" />
     <Compile Include="Controllers\Descuento_K66Controller.cs" />
     <Compile Include="Controllers\Pedido_K66Controller.cs" />

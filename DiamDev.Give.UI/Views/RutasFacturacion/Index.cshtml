@@ -1,0 +1,547 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Dashboard Rutas vs Facturación — Grupo K66</title>
+    <link rel="stylesheet" href="@Url.Content("~/Content/gerencia-comercial-espera.css?v=1")">
+    <link rel="stylesheet" href="@Url.Content("~/Content/rutas-facturacion.css?v=20261230.1")">
+</head>
+<body data-url="@Url.Action("GetData", "RutasFacturacion")">
+    <header>
+        <div>
+            <h1>Rutas vs Facturación</h1>
+            <div class="sub">Grupo K66 · Rutas de reparto + facturación de SAP B1</div>
+        </div>
+        <div class="filters">
+            <span class="brand-badge" id="brandBadge">GP</span>
+            <label class="sub" for="empresa">Empresa</label>
+            <select id="empresa">
+                <option value="GRACO" selected>Graco</option>
+                <option value="BOLIK">Bolik</option>
+                <option value="ESCOCESA">Escocesa</option>
+            </select>
+            <label class="sub" for="fecha">Día</label>
+            <input type="date" id="fecha">
+            <button id="refresh" type="button">Actualizar</button>
+        </div>
+    </header>
+    <main>
+        <div id="status" class="status" role="status">Cargando…</div>
+        <div id="contenido" hidden>
+            <div class="banner">
+                Criterios preliminares: los colores, los plazos de las alertas y la calificación de motoristas están pendientes
+                de validar por Logística. La eficiencia en entregas todavía no descuenta producto rechazado o devuelto.
+            </div>
+            <section class="bloque" id="bloqueAlertas">
+                <div class="bloque-header">
+                    <span class="bloque-icono">🚨</span>
+                    <span class="bloque-titulo">Alertas operativas</span>
+                    <span class="bloque-caption">Pendientes que requieren acción — se calculan con los últimos 30 días hasta HOY, no cambian con el selector de fecha.</span>
+                    <span class="bloque-scope">ACCIÓN HOY</span>
+                </div>
+                <div class="bloque-body">
+                    <div class="alertas-resumen" id="alertasResumen">—</div>
+                    <section class="alertas-lista">
+                        <div class="alerta-item kpi-expande" id="alertaItem_sinruta" data-expande="cardAlerta_sinruta" role="button" tabindex="0">
+                            <div class="alerta-texto"><div class="alerta-titulo">Facturas sin ruta</div><div class="alerta-sub" id="alertaSub_sinruta">—</div></div>
+                            <div class="alerta-num" id="alertaNum_sinruta">—</div>
+                        </div>
+                        <div class="alerta-item kpi-expande" id="alertaItem_noentregadas" data-expande="cardAlerta_noentregadas" role="button" tabindex="0">
+                            <div class="alerta-texto"><div class="alerta-titulo">Entregas fallidas sin reintento</div><div class="alerta-sub" id="alertaSub_noentregadas">—</div></div>
+                            <div class="alerta-num" id="alertaNum_noentregadas">—</div>
+                        </div>
+                        <div class="alerta-item kpi-expande" id="alertaItem_app" data-expande="cardAlerta_app" role="button" tabindex="0">
+                            <div class="alerta-texto"><div class="alerta-titulo">Motoristas que no usan la app</div><div class="alerta-sub" id="alertaSub_app">—</div></div>
+                            <div class="alerta-num" id="alertaNum_app">—</div>
+                        </div>
+                        <div class="alerta-item kpi-expande" id="alertaItem_liquidar" data-expande="cardAlerta_liquidar" role="button" tabindex="0">
+                            <div class="alerta-texto"><div class="alerta-titulo">Rutas sin liquidar</div><div class="alerta-sub" id="alertaSub_liquidar">—</div></div>
+                            <div class="alerta-num" id="alertaNum_liquidar">—</div>
+                        </div>
+                        <div class="alerta-item kpi-expande" id="alertaItem_hrregreso" data-expande="cardAlerta_hrregreso" role="button" tabindex="0">
+                            <div class="alerta-texto"><div class="alerta-titulo">Rutas sin hora de regreso</div><div class="alerta-sub" id="alertaSub_hrregreso">—</div></div>
+                            <div class="alerta-num" id="alertaNum_hrregreso">—</div>
+                        </div>
+                        <div class="alerta-item kpi-expande" id="alertaItem_diaconf" data-expande="cardAlerta_diaconf" role="button" tabindex="0">
+                            <div class="alerta-texto"><div class="alerta-titulo">Días con baja confirmación</div><div class="alerta-sub" id="alertaSub_diaconf">—</div></div>
+                            <div class="alerta-num" id="alertaNum_diaconf">—</div>
+                        </div>
+                    </section>
+                    <section class="charts">
+                        <div class="card full card-detalle" id="cardAlerta_sinruta">
+                            <h3>Alerta · Facturas sin ruta</h3>
+                            <div class="table-hint sub">Facturas con 3+ días sin asignar ruta (no cuenta interempresa ni facturas emitidas después de la entrega).</div>
+                            <div class="table-wrap">
+                                <table id="tablaAlerta_sinruta">
+                                    <thead><tr><th>Factura</th><th>Fecha</th><th>Tipo</th><th>Cliente</th><th class="num"># Cajas</th><th class="num">Días sin ruta</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardAlerta_noentregadas">
+                            <h3>Alerta · Entregas fallidas sin reintento</h3>
+                            <div class="table-hint sub">Paradas "No entregado"/"Incidencia" que no se volvieron a entregar.</div>
+                            <div class="table-wrap">
+                                <table id="tablaAlerta_noentregadas">
+                                    <thead><tr><th>Fecha</th><th>Motorista</th><th>Cliente</th><th>Documento</th><th>Tipo</th><th class="num"># Cajas</th><th>Motivo</th><th class="num">Días</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardAlerta_app">
+                            <h3>Alerta · Motoristas que no usan la app</h3>
+                            <div class="table-hint sub">Paradas sin ninguna respuesta del motorista.</div>
+                            <div class="table-wrap">
+                                <table id="tablaAlerta_app">
+                                    <thead><tr><th>Motorista</th><th>Empresa</th><th class="num"># Paradas</th><th class="num">Sin respuesta</th><th class="num">% sin respuesta</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardAlerta_liquidar">
+                            <h3>Alerta · Rutas sin liquidar</h3>
+                            <div class="table-hint sub">Rutas que ya pasaron el plazo de liquidación.</div>
+                            <div class="table-wrap">
+                                <table id="tablaAlerta_liquidar">
+                                    <thead><tr><th>Fecha</th><th>Ruta</th><th>Estado</th><th>Vehículo</th><th>Motorista</th><th class="num">Días sin liquidar</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardAlerta_hrregreso">
+                            <h3>Alerta · Rutas sin hora de regreso</h3>
+                            <div class="table-hint sub">Incidencia para Logística: rutas de días anteriores sin hora de regreso registrada.</div>
+                            <div class="table-wrap">
+                                <table id="tablaAlerta_hrregreso">
+                                    <thead><tr><th>Motorista</th><th class="num"># Rutas</th><th class="num">Sin hora de regreso</th><th class="num">% sin hora</th><th>Fechas (últimas 6)</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardAlerta_diaconf">
+                            <h3>Alerta · Días con baja confirmación</h3>
+                            <div class="table-hint sub">Días con menos paradas confirmadas de lo esperado.</div>
+                            <div class="table-wrap">
+                                <table id="tablaAlerta_diaconf">
+                                    <thead><tr><th>Fecha</th><th class="num"># Paradas</th><th class="num"># Confirmadas</th><th class="num">% Confirmado</th><th class="num">Sin respuesta</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </section>
+            <section class="bloque">
+                <div class="bloque-header">
+                    <span class="bloque-icono">📅</span>
+                    <span class="bloque-titulo">Día seleccionado</span>
+                    <span class="bloque-caption">Todo lo de este bloque es exacto para la fecha elegida — cambia con el selector de fecha.</span>
+                    <span class="bloque-scope">UN SOLO DÍA</span>
+                </div>
+                <div class="bloque-body">
+                    <section class="kpis kpis-top">
+                        <div class="kpi-modo-toggle">
+                            <span class="modo-label">Unidad:</span>
+                            <button type="button" class="modo-btn active" aria-pressed="true" id="btnModoCajas">Cajas</button>
+                            <button type="button" class="modo-btn" aria-pressed="false" id="btnModoDocumentos">Documentos</button>
+                        </div>
+                        <div class="kpi kpi-compound">
+                            <div class="kpi-compound-rows">
+                                <div class="ccrow">
+                                    <span class="label" id="lblCard2Facturas">Cajas Facturadas</span>
+                                    <span class="value" id="kpiCard2Facturas">—</span>
+                                </div>
+                                <div class="ccrow">
+                                    <span class="label" id="lblCard2EntregasSap">Cajas con Entrega sin Factura</span>
+                                    <span class="value" id="kpiCard2EntregasSap">—</span>
+                                </div>
+                                <div class="ccrow-sub" id="kpiEntregasSapSinFacturarSub"></div>
+                                <div class="ccrow">
+                                    <span class="label" id="lblCard2Rutas">Cajas Asignadas a Rutas (sin Traslados)</span>
+                                    <span class="value" id="kpiCard2Rutas">—</span>
+                                </div>
+                            </div>
+                            <div class="kpi-compound-divider"></div>
+                            <div class="kpi-compound-formula">
+                                <span id="formulaCard2Num">Cajas Facturadas + Cajas con Entrega sin Factura</span>
+                                <div class="frac-line"></div>
+                                <span id="formulaCard2Den">Cajas Asignadas a Rutas (sin Traslados)</span>
+                                <div class="kpi-compound-formula-result">= <span id="kpiCard2Ratio">—</span></div>
+                            </div>
+                        </div>
+                        <div class="kpi">
+                            <div class="label">Eficiencia en Entregas %</div>
+                            <div class="value" id="kpiEficiencia">—</div>
+                            <div class="delta" id="kpiEficienciaSub"></div>
+                            <div class="delta">Entregas CONFIRMADAS por el motorista / lo asignado a rutas ese día (solo Rutas, sin SAP). Una parada = un cliente dentro de una ruta. Exportación despachada cuenta completa; cliente recoge no cuenta.</div>
+                        </div>
+                        <div class="kpi">
+                            <div class="label">Facturado del día ya con ruta</div>
+                            <div class="value" id="kpiFacturadoConRuta">—</div>
+                            <div class="delta" id="kpiFacturadoConRutaSub"></div>
+                            <div class="delta" id="kpiFacturadoConRutaSub2"></div>
+                        </div>
+                    </section>
+                    <section class="charts">
+                        <div class="card full">
+                            <h3>Rutas</h3>
+                            <div class="table-hint sub">Una fila por ruta, en cualquier estado (también borrador y anulada). Clic en una fila para ver su detalle abajo.</div>
+                            <div class="table-hint">
+                                <label for="filtroVehiculo">Filtrar por Vehículo/Placa:</label>
+                                <select id="filtroVehiculo">
+                                    <option value="">— todos —</option>
+                                </select>
+                                <label for="filtroPiloto">Piloto:</label>
+                                <select id="filtroPiloto">
+                                    <option value="">— todos —</option>
+                                </select>
+                                <label for="filtroBodega">Bodega Despacho:</label>
+                                <select id="filtroBodega">
+                                    <option value="">— todas —</option>
+                                </select>
+                                <label for="filtroTipoVehiculo">Propio/Rentado:</label>
+                                <select id="filtroTipoVehiculo">
+                                    <option value="">— todos —</option>
+                                    <option value="PROPIO">Propio</option>
+                                    <option value="RENTADO">Rentado</option>
+                                </select>
+                                <label for="filtroBodegaLinea">Bodega (Carga):</label>
+                                <select id="filtroBodegaLinea">
+                                    <option value="">— todas —</option>
+                                </select>
+                            </div>
+                            <div class="table-wrap">
+                                <table id="tablaRutas">
+                                    <thead>
+                                        <tr>
+                                            <th>Ruta</th>
+                                            <th>Estado</th>
+                                            <th>Fecha</th>
+                                            <th>Vehículo</th>
+                                            <th>Piloto</th>
+                                            <th>Bodega Despacho</th>
+                                            <th>Propio/Rentado</th>
+                                            <th>Hora de Salida</th>
+                                            <th class="num"># Facturas</th>
+                                            <th class="num"># Clientes</th>
+                                            <th class="num"># Cajas</th>
+                                            <th>Hora de Regreso</th>
+                                            <th class="num">Eficiencia de Ruta</th>
+                                            <th>Producto Surtido</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full">
+                            <h3 id="tituloDetalle">Detalle de Ruta, seleccionada en cuadro de arriba</h3>
+                            <div class="table-wrap">
+                                <table id="tablaDetalle">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Vehículo</th>
+                                            <th>Nombre de Cliente</th>
+                                            <th>Número de Documento</th>
+                                            <th>Item</th>
+                                            <th>Bodega</th>
+                                            <th>Origen → Destino</th>
+                                            <th class="num"># Cajas</th>
+                                            <th>Fecha y Hora Entrega</th>
+                                            <th>Observaciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </section>
+            <section class="bloque">
+                <div class="bloque-header">
+                    <span class="bloque-icono">📦</span>
+                    <span class="bloque-titulo">Backlog acumulado</span>
+                    <span class="bloque-caption">Historial hasta la fecha elegida; reserva y entregas muestran además el dato de hoy. Facturas sin ruta: últimos 30 días.</span>
+                    <span class="bloque-scope">ACUMULADO</span>
+                </div>
+                <div class="bloque-body">
+                    <section class="kpis">
+                        <div class="kpi kpi-expande" data-expande="cardReserva" role="button" tabindex="0">
+                            <div class="label">Facturas en Reserva Abiertas</div>
+                            <div class="value" id="kpiReservaAbiertas">—</div>
+                            <div class="delta" id="kpiReservaAbiertasSub"></div>
+                            <div class="delta kpi-live">En vivo ahora mismo: <strong id="kpiReservaAbiertasLive">—</strong></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardEntregasPend" role="button" tabindex="0">
+                            <div class="label">Número de Entregas Confirmadas pendientes de Facturar</div>
+                            <div class="value" id="kpiEntregasPendientes">—</div>
+                            <div class="delta" id="kpiEntregasPendientesSub"></div>
+                            <div class="delta kpi-live">En vivo ahora mismo: <strong id="kpiEntregasPendientesLive">—</strong></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardFactSinRuta" role="button" tabindex="0">
+                            <div class="label">Facturas sin ruta</div>
+                            <div class="value" id="kpiFactSinRuta">—</div>
+                            <div class="delta" id="kpiFactSinRutaSub"></div>
+                        </div>
+                    </section>
+                    <section class="charts">
+                        <div class="card full card-detalle" id="cardReserva">
+                            <h3>Facturas en Reserva Abiertas</h3>
+                            <div class="table-hint">
+                                <span class="modo-label">Ver:</span>
+                                <button type="button" class="modo-btn active" aria-pressed="true" id="btnReservaAlDia">Acumulado a fecha elegida</button>
+                                <button type="button" class="modo-btn" aria-pressed="false" id="btnReservaLive">En vivo (hoy)</button>
+                            </div>
+                            <div class="table-wrap">
+                                <table id="tablaReserva">
+                                    <thead>
+                                        <tr>
+                                            <th>Número de Factura</th>
+                                            <th>Fecha</th>
+                                            <th>Código Cliente</th>
+                                            <th>Nombre de Cliente</th>
+                                            <th class="num"># Cajas</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardEntregasPend">
+                            <h3>Entregas pendientes de Facturar</h3>
+                            <div class="table-hint sub">Entregas que viajaron en rutas de los 90 días previos a la fecha elegida y que hoy siguen sin factura en SAP.</div>
+                            <div class="table-wrap">
+                                <table id="tablaEntregasPendientes">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Ruta</th>
+                                            <th>Vehículo</th>
+                                            <th>Número de Entrega</th>
+                                            <th>Nombre de Cliente</th>
+                                            <th class="num"># Cajas</th>
+                                            <th>Estado</th>
+                                            <th>Observaciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardFactSinRuta">
+                            <h3>Facturas sin ruta</h3>
+                            <div class="table-hint sub">Facturas contabilizadas en SAP (todas las series, últimos 30 días hasta la fecha elegida) que a HOY todavía no aparecen en ninguna ruta. "Días sin ruta" = días entre la factura y hoy. Las exportaciones (serie 200xxxx) están marcadas: una exportación se considera despachada cuando la factura está contabilizada Y asignada a una ruta.</div>
+                            <div class="table-hint">
+                                <label for="filtroDiasSinRuta">Mostrar:</label>
+                                <select id="filtroDiasSinRuta">
+                                    <option value="0">todas</option>
+                                    <option value="1">1 día o más sin ruta</option>
+                                    <option value="3">3 días o más</option>
+                                    <option value="7">7 días o más</option>
+                                </select>
+                            </div>
+                            <div class="table-wrap">
+                                <table id="tablaFacturasSinRuta">
+                                    <thead>
+                                        <tr>
+                                            <th>Número de Factura</th>
+                                            <th>Fecha</th>
+                                            <th>Tipo</th>
+                                            <th>Nombre de Cliente</th>
+                                            <th class="num"># Cajas</th>
+                                            <th class="num">Días sin ruta</th>
+                                            <th>Nota</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </section>
+            <section class="bloque">
+                <div class="bloque-header">
+                    <span class="bloque-icono">📈</span>
+                    <span class="bloque-titulo">Tendencias y confiabilidad operativa</span>
+                    <span class="bloque-caption">Hasta 30 días hacia atrás desde HOY (elige 7, 14 o 30 abajo) — no cambia con la fecha elegida arriba.</span>
+                    <span class="bloque-scope">7 · 14 · 30 DÍAS</span>
+                </div>
+                <div class="bloque-body">
+                    <section class="kpis kpis-tend">
+                        <div class="kpi-modo-toggle ventana-sel" data-ventana="tendencias">
+                            <span class="modo-label">Período:</span>
+                            <button type="button" class="modo-btn" data-dias="7">7 días</button>
+                            <button type="button" class="modo-btn" data-dias="14">14 días</button>
+                            <button type="button" class="modo-btn active" data-dias="30">30 días</button>
+                            <span class="modo-label">· Clic en una tarjeta para ver su tabla</span>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardMotoristas" data-grupo="" role="button" tabindex="0">
+                            <div class="label">Confirmación de paradas — todos</div>
+                            <div class="value" id="kpiMotTodos">—</div>
+                            <div class="delta" id="kpiMotTodosSub"></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardMotoristas" data-grupo="GP" role="button" tabindex="0">
+                            <div class="label">Motoristas GP (propios)</div>
+                            <div class="value" id="kpiMotGP">—</div>
+                            <div class="delta" id="kpiMotGPSub"></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardMotoristas" data-grupo="PROVEEDOR" role="button" tabindex="0">
+                            <div class="label">Proveedores de transporte</div>
+                            <div class="value" id="kpiMotProv">—</div>
+                            <div class="delta" id="kpiMotProvSub"></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardCambios" role="button" tabindex="0">
+                            <div class="label">Cambios y Envíos</div>
+                            <div class="value" id="kpiCambiosTotal">—</div>
+                            <div class="delta" id="kpiCambiosSub"></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardScore" role="button" tabindex="0">
+                            <div class="label">Calificación de motoristas</div>
+                            <div class="value" id="kpiScore">—</div>
+                            <div class="delta" id="kpiScoreSub"></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardMotivos" role="button" tabindex="0">
+                            <div class="label">Fallas de entrega</div>
+                            <div class="value" id="kpiMotivos">—</div>
+                            <div class="delta" id="kpiMotivosSub"></div>
+                        </div>
+                        <div class="kpi kpi-expande" data-expande="cardCiclo" role="button" tabindex="0">
+                            <div class="label">Tiempo factura → entrega</div>
+                            <div class="value" id="kpiCiclo">—</div>
+                            <div class="delta" id="kpiCicloSub"></div>
+                        </div>
+                    </section>
+                    <section class="charts">
+                        <div class="card full card-detalle" id="cardMotoristas">
+                            <h3>Confirmación de paradas por Motorista</h3>
+                            <div class="grupo-sel" id="filtrosMotoristas">
+                                <span class="modo-label">Grupo:</span>
+                                <button type="button" class="modo-btn active" data-grupo="">Todos</button>
+                                <button type="button" class="modo-btn" data-grupo="GP">GP (propios)</button>
+                                <button type="button" class="modo-btn" data-grupo="PROVEEDOR">Proveedores de transporte</button>
+                                <button type="button" class="modo-btn" data-grupo="CLIENTE">Cliente recoge</button>
+                                <select id="filtroEmpresaMotorista" title="Filtrar por empresa transportista"><option value="">Todas las empresas</option></select>
+                            </div>
+                            <div class="table-hint sub">Período: el que elijas en el bloque (7/14/30 días hasta hoy; no cambia con la fecha del selector del día). GP = motoristas propios; Proveedores = según el NIT del dueño del vehículo que más usó — todos los tipos de parada (Factura, Traslado, Entrega, Cambio/Envío). Una PARADA = un cliente dentro de una ruta (2 facturas al mismo cliente en la misma ruta = 1 parada); confirmada cuando todos sus documentos están confirmados. "Confirmado" = el motorista marcó la parada como visitada y entregada. Las exportaciones y "cliente recoge" no pasan por el celular, así que NO cuentan en el % (columna "No aplica"). Las columnas por tipo muestran confirmadas/total.</div>
+                            <div class="table-hint"><strong>Totales por grupo / empresa</strong> (período elegido, no depende del filtro de arriba)</div>
+                            <div class="table-wrap">
+                                <table id="tablaResumenGrupos">
+                                    <thead>
+                                        <tr>
+                                            <th>Grupo / Empresa</th>
+                                            <th class="num"># Motoristas</th>
+                                            <th class="num"># Paradas</th>
+                                            <th class="num"># Confirmadas</th>
+                                            <th class="num">% Confirmado</th>
+                                            <th class="num">Facturas</th>
+                                            <th class="num">Traslados</th>
+                                            <th class="num">Entregas</th>
+                                            <th class="num">Cambios/Envíos</th>
+                                            <th class="num">No aplica</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                            <div class="table-hint"><strong>Detalle por motorista</strong></div>
+                            <div class="table-wrap">
+                                <table id="tablaConfirmacionMotoristas">
+                                    <thead>
+                                        <tr>
+                                            <th>Piloto</th>
+                                            <th>Empresa</th>
+                                            <th>Vehículo(s)</th>
+                                            <th class="num"># Paradas</th>
+                                            <th class="num"># Confirmadas</th>
+                                            <th class="num">% Confirmado</th>
+                                            <th class="num">Facturas</th>
+                                            <th class="num">Traslados</th>
+                                            <th class="num">Entregas</th>
+                                            <th class="num">Cambios/Envíos</th>
+                                            <th class="num">No aplica</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardScore">
+                            <h3>Calificación de motoristas</h3>
+                            <div class="grupo-sel" id="filtrosScore">
+                                <span class="modo-label">Grupo:</span>
+                                <button type="button" class="modo-btn active" data-grupo-score="">Todos</button>
+                                <button type="button" class="modo-btn" data-grupo-score="GP">GP (propios)</button>
+                                <button type="button" class="modo-btn" data-grupo-score="PROVEEDOR">Proveedores de transporte</button>
+                            </div>
+                            <div class="table-hint sub" id="scoreHint"></div>
+                            <div class="table-wrap">
+                                <table id="tablaScore">
+                                    <thead><tr><th>Motorista</th><th>Empresa</th><th class="num"># Paradas</th><th class="num"># Rutas</th><th class="num">Paradas / ruta</th><th class="num">% Confirmación</th><th class="num">% Sin fallas atribuibles</th><th class="num">% Uso de la app</th><th class="num">% Liquidación a tiempo</th><th class="num">% H. regreso</th><th class="num">No entregadas</th><th class="num">Sin respuesta</th><th class="num">Calificación</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardMotivos">
+                            <h3>Fallas de entrega por motivo</h3>
+                            <div class="table-hint sub" id="motivosHint"></div>
+                            <div class="table-wrap">
+                                <table id="tablaMotivos">
+                                    <thead><tr><th>Motivo</th><th class="num"># Paradas</th><th class="num">% del total</th><th class="num">% acumulado</th><th>Atribuible al motorista</th><th></th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardCiclo">
+                            <h3>Tiempo factura → entrega</h3>
+                            <div class="table-hint sub" id="cicloHint"></div>
+                            <div class="table-wrap">
+                                <table id="tablaCiclo">
+                                    <thead><tr><th>Grupo / Empresa</th><th class="num">Facturas entregadas</th><th class="num">Mediana (días)</th><th class="num">Promedio (días)</th><th class="num">% en la meta</th><th class="num">% con 5+ días</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card full card-detalle" id="cardCambios">
+                            <h3>Cambios y Envíos</h3>
+                            <div class="table-hint sub" id="cambiosEnviosHint">Paradas tipo Cambio (producto que se manda para cambiar por un reclamo) y Envío (reposición de calidad / muestras sin cargo). </div>
+                            <div class="table-hint" id="cambiosEnviosResumen"></div>
+                            <div class="table-hint sub" id="cambiosEnviosDesglose"></div>
+                            <div id="cambiosEnviosDiario"></div>
+                            <div class="table-wrap">
+                                <table id="tablaCambiosEnvios">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Tipo</th>
+                                            <th>Código</th>
+                                            <th>Nombre de Cliente</th>
+                                            <th>Solicitó (Agente)</th>
+                                            <th>Vehículo / Piloto</th>
+                                            <th class="num"># Cajas</th>
+                                            <th>Viaja con (misma ruta y cliente)</th>
+                                            <th>Destino</th>
+                                            <th>Respaldo SAP</th>
+                                            <th>Entrega</th>
+                                            <th>Motivo / Observaciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </section>
+        </div>
+    </main>
+    <script src="@Url.Content("~/Scripts/App/gerencia-comercial-espera.js?v=1")"></script>
+    <script src="@Url.Content("~/Scripts/App/rutas-facturacion.js?v=20261230.1")"></script>
+</body>
+</html>

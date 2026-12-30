@@ -217,6 +217,37 @@ assert.deepStrictEqual(core.computeUtilizacion(injectorRows),
     [["PCMQ0016 — PC INYECTORA 01 (agrupada)", 45.8]],
     "La utilización no debe pasar de 100% por sumar moldes en paralelo.");
 
+// El código agrupador puede no tener filas propias: igual debe salir su nombre.
+const labelOf = (code, description, loaded) => {
+    const row = { CodigoRecurso: code, DescripcionRecurso: description };
+    core.setResourceDescriptions(loaded || [row]);
+    return core.machineLabel(row);
+};
+[
+    ["PCMQ0017", "PCMQ0016 — PC INYECTORA 01 (agrupada)"],
+    ["PCMQ0023", "PCMQ0022 — PC MEZCLADOR 01 MOLIDOS (agrupada)"],
+    ["PCMQ0072", "PCMQ0070 — PC TERMOFORMADORA V1 (agrupada)"],
+    ["PPMQ0013", "PPMQ0005 — PP FORMADORA 01 PAPEL BMP (agrupada)"],
+    ["SLI01", "PPMQ0031 — PP SLITTER 01 PAPEL (agrupada)"],
+    ["IMPPAP01", "PPMQ0015 — PP IMPRESORA 01 PAPEL (agrupada)"],
+    ["ARMADO", "PCMQ0068 — PC ARMADO (agrupada)"]
+].forEach(([code, expected]) => assert.strictEqual(
+    labelOf(code, "DESCRIPCION DEL CODIGO " + code), expected));
+new Set(Object.values(core.RECURSO_CONFIG).map(config => config.maquina).filter(Boolean))
+    .forEach(machine => assert.notStrictEqual(
+        labelOf(machine, null), `${machine} (agrupada)`,
+        "Falta el nombre de la máquina agrupada " + machine + " en NOMBRE_MAQUINA."));
+assert.strictEqual(
+    labelOf("PPMQ0013", "PP FORMADORA PAPEL BMP BMI", [
+        { CodigoRecurso: "PPMQ0005", DescripcionRecurso: "NOMBRE EN SAP" }
+    ]),
+    "PPMQ0005 — NOMBRE EN SAP (agrupada)",
+    "La descripción de SAP tiene prioridad sobre el nombre fijo.");
+assert.strictEqual(labelOf("X1", "PP FORMADORA"), "X1 — PP FORMADORA");
+assert.strictEqual(labelOf("X1", null), "X1",
+    "Un recurso sin agrupar no debe cambiar de etiqueta.");
+core.setResourceDescriptions(injectorRows);
+
 const parentOnly = core.computeTurnos([
     injectorRows[0], { ...injectorRows[0], PosicionOT: 3 }
 ], false).turnos.get("2026-12-01|Dia|PCMQ0016");

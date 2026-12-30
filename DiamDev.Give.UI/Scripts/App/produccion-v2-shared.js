@@ -205,7 +205,8 @@ const ProduccionV2Dashboard = (() => {
     //              manuales no cuentan para horas ni OEE salvo que se elijan
     //              en el filtro "Tipo de recurso".
     // Lista confirmada por Luigi el 18/12/2026. Para agregar o corregir un
-    // recurso basta con editar esta tabla.
+    // recurso basta con editar esta tabla; si se agrega una máquina que agrupa
+    // códigos, también su nombre en NOMBRE_MAQUINA.
     // =========================================================================
     const RECURSO_CONFIG = {
         // PC INYECTORA 01 — el código principal también corre en paralelo.
@@ -234,6 +235,18 @@ const ProduccionV2Dashboard = (() => {
         'PPMQ0020': { paralelo: true },
         'PPMQ0021': { paralelo: true },
         'PPMQ0022': { paralelo: true }
+    };
+    // Nombre de cada máquina que agrupa códigos. Respaldo para cuando el código
+    // agrupador no trae filas propias en los datos cargados (ej. PPMQ0005: todo
+    // se reporta en PPMQ0013), para que no salga solo el código.
+    const NOMBRE_MAQUINA = {
+        'PCMQ0016': 'PC INYECTORA 01',
+        'PCMQ0022': 'PC MEZCLADOR 01 MOLIDOS',
+        'PCMQ0070': 'PC TERMOFORMADORA V1',
+        'PPMQ0005': 'PP FORMADORA 01 PAPEL BMP',
+        'PPMQ0031': 'PP SLITTER 01 PAPEL',
+        'PPMQ0015': 'PP IMPRESORA 01 PAPEL',
+        'PCMQ0068': 'PC ARMADO'
     };
     const TIPOS_RECURSO = ['Máquina', 'Auxiliar', 'Proceso manual'];
     const CODIGOS_AGRUPADORES = new Set(
@@ -282,6 +295,7 @@ const ProduccionV2Dashboard = (() => {
             CodigoRecurso: machine,
             DescripcionRecurso: descPorCodigo[machine]
                 || (machine === code ? row.DescripcionRecurso : '')
+                || NOMBRE_MAQUINA[machine]
         });
         return CODIGOS_AGRUPADORES.has(machine) ? `${label} (agrupada)` : label;
     }
@@ -2178,6 +2192,7 @@ const ProduccionV2Dashboard = (() => {
             normalizeTurno,
             computeCambiosDeMolde,
             apportionPlanPorDia,
+            RECURSO_CONFIG,
             infoRecurso,
             machineValue,
             machineLabel,

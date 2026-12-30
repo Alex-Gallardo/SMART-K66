@@ -1,0 +1,405 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="es" data-empresa="GRACO">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Status MP · Vasos de papel — Grupo K66</title>
+    <link rel="stylesheet" href="@Url.Content("~/Content/statusmp-viz.css?v=20261230.1")">
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="viz-root">
+
+    <div class="topbar">
+        <div>
+            <h1><span class="brand-badge" id="brandBadge">GP</span> Status MP: papel y vasos de papel</h1>
+            <p class="subtitle">Cobertura de papel, pedido a proveedor y producción de vasos de papel de Graco, con datos de SAP y BEAS.</p>
+            <div class="asof" id="asOfLine"></div>
+        </div>
+        <div class="topbar-actions">
+            <label class="filter-label" for="from" style="font-size:12.5px;color:var(--text-secondary);">Desde</label>
+            <input type="date" id="from">
+            <label class="filter-label" for="to" style="font-size:12.5px;color:var(--text-secondary);">Hasta</label>
+            <input type="date" id="to">
+            <button class="table-toggle-btn" id="refresh" style="margin-left:0;">Actualizar</button>
+            <button class="theme-toggle" id="themeToggle">Cambiar a claro</button>
+        </div>
+    </div>
+
+    <div class="wrap">
+        <div id="status" class="row-count" style="margin-bottom:12px;" aria-live="polite">Cargando…</div>
+        <div id="loadAlert" class="load-alert" role="alert" hidden></div>
+
+        <!-- Cargas manuales: se mueven a la pestaña «Datos y supuestos». -->
+        <div id="dataBlock">
+            <div class="card">
+                <div class="card-head"><h2 class="card-title">Cargas manuales</h2></div>
+                <p class="card-desc">Los datos de SAP se leen solos al abrir la página. Aquí se suben los dos archivos que no están en SAP: la plantilla de parámetros PT (patrón de demanda, esperado y migraciones) y el pronóstico 2027. Los otros dos campos son un respaldo por si fallan esas consultas.</p>
+                <div class="upload-row">
+                    <div class="upload-field" id="fieldParametrosPT"><label for="inputParametrosPT">Parámetros PT (Parametros_PT_Vasos_Papel_template.xlsx)</label><input type="file" id="inputParametrosPT" accept=".xlsx,.xls"></div>
+                    <div class="upload-field" id="fieldPronosticoPT"><label for="inputPronosticoPT">Pronóstico 2027 (Plan_Produccion_2027_Cantidades_por_Mes.xlsx)</label><input type="file" id="inputPronosticoPT" accept=".xlsx,.xls"></div>
+                    <div class="upload-field" id="fieldPedidosPT"><label for="inputPedidosPT">Pedidos pendientes (respaldo manual)</label><input type="file" id="inputPedidosPT" accept=".xlsx,.xls,.csv"></div>
+                    <div class="upload-field" id="fieldOpAbiertaPT"><label for="inputOpAbiertaPT">Producción abierta (respaldo manual)</label><input type="file" id="inputOpAbiertaPT" accept=".xlsx,.xls,.csv"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="planRoot"></div>
+
+        <div id="legacyBlock">
+
+        <div class="top-tabs">
+            <button class="top-tab active" data-tab="mp">Materia Prima (Bobinas de Papel)</button>
+            <button class="top-tab" data-tab="pt">PT Vasos Papel</button>
+        </div>
+
+        <!-- ================= TAB: MATERIA PRIMA ================= -->
+        <div class="top-tab-panel active" id="tabPanelMP">
+
+            <div class="card">
+                <div class="card-head"><h2 class="card-title">Órdenes de compra — bobinas de papel</h2></div>
+                <p class="card-desc">Líneas de órdenes de compra del rango de fechas, más todas las que siguen abiertas aunque sean anteriores. La marca se lee de la descripción del artículo. «Cant. facturada» suma las facturas de compra vigentes enlazadas a cada línea.</p>
+                <div class="kpi-row" id="kpiRowCompras"></div>
+                <div id="comprasPorProveedorChart"></div>
+                <div class="toolbar" style="margin-top:18px;">
+                    <input class="search-input" id="comprasSearch" placeholder="Filtrar por orden, proveedor, item o descripción…">
+                    <div class="chip-row" id="comprasSupplierChips"></div>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);">
+                        <input type="checkbox" id="comprasOpenOnly" checked> Solo órdenes abiertas
+                    </label>
+                    <button class="table-toggle-btn" id="btnExportCompras">Exportar a Excel</button>
+                </div>
+                <div class="table-scroll">
+                    <table id="comprasTable">
+                        <thead><tr>
+                            <th data-key="orden">Orden #</th>
+                            <th data-key="marca">Marca</th>
+                            <th data-key="proveedor">Proveedor (SAP)</th>
+                            <th data-key="fechaPedido">Fecha pedido</th>
+                            <th data-key="fechaEntrega">Fecha entrega</th>
+                            <th data-key="estadoOrden">Estado</th>
+                            <th data-key="item">Item</th>
+                            <th data-key="desc">Descripción</th>
+                            <th data-key="cantPedida" class="num">Cant. pedida</th>
+                            <th data-key="cantPendiente" class="num">Cant. pendiente</th>
+                            <th data-key="cantFacturada" class="num">Cant. facturada</th>
+                            <th data-key="precio" class="num">Precio unit.</th>
+                            <th data-key="total" class="num">Total línea</th>
+                            <th data-key="moneda">Moneda</th>
+                            <th data-key="comentarios">Comentarios</th>
+                        </tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="row-count" id="comprasRowCount"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-head"><h2 class="card-title">Lead time: órdenes de compra</h2></div>
+                <p class="card-desc">Días entre la fecha de la orden de compra y su primera recepción en SAP, por material, para las órdenes del rango de fechas. Tómalo con cautela: las recepciones no siempre se registran en SAP el día en que llega el papel.</p>
+                <div class="kpi-row" id="kpiRowLeadTime"></div>
+                <div class="toolbar" style="margin-top:18px;">
+                    <button class="table-toggle-btn" id="btnExportLeadTime">Exportar a Excel</button>
+                </div>
+                <div class="table-scroll">
+                    <table id="leadtimeTable">
+                        <thead><tr>
+                            <th data-key="item">Item</th>
+                            <th data-key="desc">Descripción</th>
+                            <th data-key="marca">Marca</th>
+                            <th data-key="leadTimeRealProm" class="num">Lead time real prom. (días)</th>
+                            <th data-key="leadTimeRealMin" class="num">Mín. (días)</th>
+                            <th data-key="leadTimeRealMax" class="num">Máx. (días)</th>
+                            <th data-key="ordenesCount" class="num"># órdenes recibidas</th>
+                        </tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="row-count" id="leadtimeRowCount"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-head"><h2 class="card-title">Materiales disponibles por tipo de vaso</h2></div>
+                <p class="card-desc">Una fila por tipo de vaso y papel; cada bobina cuenta en una sola fila. Las filas de pared usan el papel interior (SW y CC) o el exterior (DW); los fondos van aparte y «Otros» reúne las bobinas sin vaso asignado. «Con material en camino» suma lo facturado y lo pendiente de las órdenes abiertas, sin confirmar cuándo llega. El estado usa solo el stock: crítico hasta 1 mes, alerta hasta 3. Haz clic en una fila para ver sus bobinas.</p>
+                <div class="toolbar" style="margin-top:12px;">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);">
+                        <input type="checkbox" id="tipoVasoHideDiscontinued" checked> Ocultar descontinuados/duplicados
+                    </label>
+                    <div class="chip-row" id="tipoVasoBaseToggle" role="group" aria-label="Base de consumo">
+            <span style="font-size:12.5px;color:var(--text-secondary);align-self:center;margin-right:2px;">Base de consumo:</span>
+            <button type="button" class="chip active" data-base="historico" title="Producción real de BEAS (promedio mensual), ajustada por migraciones confirmadas">Histórico</button>
+            <button type="button" class="chip" data-base="pronostico" title="Pronóstico de ventas 2027: promedio mensual de la ventana elegida, convertido a vasos" disabled>Pronóstico 2027</button>
+            <button type="button" class="chip" data-base="esperado" title="Consumo esperado declarado en el archivo de parámetros PT (si un PT no tiene esperado, usa su histórico)" disabled>Esperado</button>
+          </div>
+          <input type="file" id="paramsPTFile" accept=".xlsx,.xlsm" style="display:none;">
+          <button type="button" class="table-toggle-btn" id="btnCargarParamsPT">Cargar parámetros PT</button>
+          <button type="button" class="table-toggle-btn" id="btnQuitarParamsPT" style="display:none;">Quitar parámetros</button>
+          <input type="file" id="pronosticoFile" accept=".xlsx,.xlsm" style="display:none;">
+          <button type="button" class="table-toggle-btn" id="btnCargarPronostico">Cargar pronóstico 2027</button>
+          <button type="button" class="table-toggle-btn" id="btnQuitarPronostico" style="display:none;">Quitar pronóstico</button>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);">Promedio del pronóstico:
+            <select id="pronHorizonte" class="base-select" disabled aria-label="Meses del promedio del pronóstico"><option value="3" selected>próximos 3 meses</option><option value="6">próximos 6 meses</option><option value="12">año completo</option></select>
+          </label>
+          <div class="chip-row" id="tipoVasoUnidadToggle" role="group" aria-label="Unidad del panel de detalle">
+                        <button type="button" class="chip active" data-unidad="metros">Metros</button>
+                        <button type="button" class="chip" data-unidad="vasos">Vasos</button>
+                    </div>
+                    <button class="table-toggle-btn" id="btnExportTipoVaso">Exportar a Excel</button>
+                </div>
+                <div id="paramsPTStatus" style="font-size:12px;color:var(--text-secondary);margin-top:8px;">Sin archivo de parámetros: todo se calcula con el histórico.</div>
+        <div id="pronosticoStatus" style="font-size:12px;color:var(--text-secondary);margin-top:4px;">Sin pronóstico 2027 cargado.</div>
+        <div class="kpi-row" id="kpiRowTipoVaso"></div>
+                <div class="table-scroll" style="margin-top:18px;">
+                    <table id="cupMasterTableMP">
+                        <thead><tr>
+                            <th data-key="label">Vaso</th>
+                            <th data-key="composicion">Papel considerado</th>
+                            <th data-key="modoEfectivo">Base de consumo</th>
+              <th data-key="consumoH" class="num">Consumo histórico (vasos/mes)</th>
+              <th data-key="consumoP" class="num">Consumo pronóstico 2027 (vasos/mes)</th>
+              <th data-key="consumoE" class="num">Consumo esperado (vasos/mes)</th>
+              <th data-key="vasosPosibles" class="num">Vasos posibles (solo stock)</th>
+                            <th data-key="vasosTotal" class="num">Vasos posibles (con material en camino)</th>
+                            <th data-key="mesesStock" class="num">Meses de cobertura (solo stock)</th>
+                            <th data-key="mesesTotal" class="num">Meses de cobertura (con material en camino)</th>
+                            <th data-key="estadoLabel">Estado</th>
+                        </tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="row-count" id="cupMasterRowCountMP"></div>
+                <div class="detail-panel" id="cupDetailMP"><div class="empty-state">Selecciona una fila de la tabla de arriba para ver las bobinas que se consideran.</div></div>
+            </div>
+        </div>
+
+        <!-- ================= TAB: PT VASOS PAPEL ================= -->
+        <div class="top-tab-panel" id="tabPanelPT">
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">PT Vasos Papel — ventas y cobertura de stock</h2>
+                </div>
+                <p class="card-desc">Ventas facturadas del rango de fechas, sin facturas anuladas, contra el stock actual. Todo en la unidad de inventario del artículo (cajas).</p>
+                <div class="kpi-row" id="kpiRowPT"></div>
+
+                <div class="two-col">
+                    <div>
+                        <div class="card-head" style="margin-bottom:4px;"><h3 class="card-title" style="font-size:13px;">Unidades vendidas por mes</h3></div>
+                        <div id="ptTrendChart"></div>
+                    </div>
+                    <div>
+                        <div class="card-head" style="margin-bottom:4px;"><h3 class="card-title" style="font-size:13px;">Meses de cobertura (items con menos stock relativo)</h3></div>
+                        <div id="ptCoberturaChart"></div>
+                    </div>
+                </div>
+
+                <div class="toolbar" style="margin-top:18px;">
+                    <input class="search-input" id="ptSearch" placeholder="Filtrar por código o descripción de item…">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);">
+                        <input type="checkbox" id="ptHideDiscontinued" checked> Ocultar descontinuados/duplicados
+                    </label>
+                    <button class="table-toggle-btn" id="btnExportPT">Exportar a Excel</button>
+                </div>
+                <div class="table-scroll">
+                    <table id="ptStockTable">
+                        <thead><tr>
+                            <th data-key="item">Item</th>
+                            <th data-key="desc">Descripción</th>
+                            <th data-key="tipoTamaño">Tipo/tamaño</th>
+                            <th data-key="stockDisponible" class="num">Stock disponible</th>
+                            <th data-key="monthlyRate" class="num">Venta mensual prom.</th>
+                            <th data-key="coberturaMeses" class="num">Meses de cobertura</th>
+                            <th data-key="lastSale">Última venta</th>
+                            <th data-key="statusLabel">Estado</th>
+                        </tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="row-count" id="ptStockRowCount"></div>
+            </div>
+        </div>
+
+        </div>
+    </div>
+
+    <footer>
+        <div><strong>Metodología y notas</strong></div>
+        <ul>
+            <li><strong>Consumo de papel:</strong> órdenes BEAS cerradas de los últimos 12 meses, siguiendo la cadena bobina → producto en proceso → vaso. La producción se pasa de cajas a vasos con la unidad de cada orden.</li>
+            <li><strong>Órdenes de compra:</strong> «en camino» es lo pedido menos lo recibido. Lo pendiente neto resta además lo ya facturado para no contarlo dos veces.</li>
+            <li><strong>Metros y vasos:</strong> SAP lleva la bobina en metros. La conversión a vasos usa el consumo real de cada bobina.</li>
+            <li><strong>Vasos terminados:</strong> grupo de artículos 158 (PT VASOS PAPEL). Las ventas no restan notas de crédito.</li>
+            <li><strong>Historial:</strong> SAP arrancó en julio de 2024; no hay compras ni ventas anteriores.</li>
+        </ul>
+    </footer>
+
+    <div class="tooltip" id="tooltip"></div>
+</div>
+
+<script src="@Url.Content("~/Scripts/App/statusmp-compras-viz.js?v=20261230.1")"></script>
+<script src="@Url.Content("~/Scripts/App/statusmp-mp-stock-viz.js?v=20261230.1")"></script>
+<script src="@Url.Content("~/Scripts/App/statusmp-pt-viz.js?v=20261230.1")"></script>
+<script src="@Url.Content("~/Scripts/App/statusmp-plan-viz.js?v=20261230.1")"></script>
+<script>
+    const $ = id => document.getElementById(id);
+
+    // Fecha local en ISO, hoy o tantos meses antes. toISOString() usa UTC y desde las 6 p. m.
+    // de Guatemala devolvería la fecha de mañana.
+    function fechaLocal(meses) {
+        const hoy = new Date();
+        const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth() + meses + 1, 0).getDate();
+        const d = new Date(hoy.getFullYear(), hoy.getMonth() + meses, Math.min(hoy.getDate(), ultimoDia));
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function initDates() {
+        $('to').value = fechaLocal(0);
+        $('from').value = fechaLocal(-12);
+    }
+
+    function wireTabs() {
+        const tabs = document.querySelectorAll('.top-tab[data-tab]');
+        tabs.forEach(btn => {
+            btn.addEventListener('click', () => {
+                tabs.forEach(b => b.classList.toggle('active', b === btn));
+                document.querySelectorAll('.top-tab-panel').forEach(p => p.classList.remove('active'));
+                $('tabPanel' + (btn.dataset.tab === 'mp' ? 'MP' : 'PT')).classList.add('active');
+            });
+        });
+    }
+
+    function wireThemeToggle() {
+        const root = document.documentElement;
+        $('themeToggle').addEventListener('click', () => {
+            const isLight = root.getAttribute('data-theme') === 'light';
+            if (isLight) { root.removeAttribute('data-theme'); $('themeToggle').textContent = 'Cambiar a claro'; }
+            else { root.setAttribute('data-theme', 'light'); $('themeToggle').textContent = 'Cambiar a oscuro'; }
+        });
+    }
+
+    // Botón para ocultar o mostrar el contenido de cada tarjeta.
+    function wireCollapsibleCards() {
+        document.querySelectorAll('.card').forEach(card => {
+            const head = card.querySelector(':scope > .card-head');
+            if (!head || head.querySelector('.card-collapse-btn')) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'card-collapse-btn';
+            btn.textContent = '▾ Ocultar';
+            btn.title = 'Mostrar/ocultar esta sección';
+            btn.addEventListener('click', () => {
+                const collapsed = card.classList.toggle('collapsed');
+                btn.textContent = collapsed ? '▸ Mostrar' : '▾ Ocultar';
+            });
+            head.appendChild(btn);
+        });
+    }
+
+    const actionUrls = {
+        GetComprasMP: '@Url.Action("GetComprasMP", "StatusMP")',
+        GetStockMP: '@Url.Action("GetStockMP", "StatusMP")',
+        GetConsumoMP: '@Url.Action("GetConsumoMP", "StatusMP")',
+        GetStockPT: '@Url.Action("GetStockPT", "StatusMP")',
+        GetConsumoPT: '@Url.Action("GetConsumoPT", "StatusMP")',
+        GetLeadTimeMP: '@Url.Action("GetLeadTimeMP", "StatusMP")',
+        GetConsumoClientePT: '@Url.Action("GetConsumoClientePT", "StatusMP")',
+        GetPedidosPT: '@Url.Action("GetPedidosPT", "StatusMP")',
+        GetProdAbiertaPT: '@Url.Action("GetProdAbiertaPT", "StatusMP")',
+    };
+
+    // Una entrada por consulta. aplicar(null) significa que falló: el panel queda sin datos
+    // en vez de conservar los anteriores.
+    const fuentes = [
+        { accion: 'GetStockMP', nombre: 'stock de bobinas', aplicar: r => MPStockViz.setStockData(r || []) },
+        { accion: 'GetConsumoMP', nombre: 'consumo de papel (BEAS)', aplicar: (r, c) => MPStockViz.setGeneralConsumoData(r || [], c.ventanaConsumo) },
+        { accion: 'GetComprasMP', nombre: 'órdenes de compra', rango: true, aplicar: r => { ComprasMPViz.setRawData(r || []); MPStockViz.setComprasData(r || []); StatusMPPlan.setComprasRows(r); } },
+        { accion: 'GetStockPT', nombre: 'stock de vasos', aplicar: r => { MPStockViz.setStockPTData(r || []); PTVasosViz.setStockData(r || []); StatusMPPlan.setStockPTRows(r); } },
+        { accion: 'GetPedidosPT', nombre: 'pedidos de clientes', aplicar: r => StatusMPPlan.setPedidosRows(r) },
+        { accion: 'GetProdAbiertaPT', nombre: 'producción abierta', aplicar: r => StatusMPPlan.setProdAbiertaRows(r) },
+        { accion: 'GetConsumoClientePT', nombre: 'consumo por cliente', aplicar: r => MPStockViz.setConsumoClienteData(r || []) },
+        { accion: 'GetConsumoPT', nombre: 'ventas de vasos', rango: true, aplicar: (r, c) => PTVasosViz.setConsumoData(r || [], c.rango) },
+        { accion: 'GetLeadTimeMP', nombre: 'recepciones de compra', rango: true, aplicar: r => ComprasMPViz.setLeadTimeData(r || []) },
+    ];
+
+    async function fetchJson(action, params) {
+        const query = new URLSearchParams(params).toString();
+        const r = await fetch(actionUrls[action] + (query ? '?' + query : ''), { cache: 'no-store', credentials: 'same-origin' });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j || !Array.isArray(j.rows)) throw new Error((j && j.error) || 'Error HTTP ' + r.status);
+        return j.rows;
+    }
+
+    let latestRequest = 0;
+
+    async function load() {
+        const from = $('from').value, to = $('to').value;
+        if (!from || !to || from > to) { $('status').textContent = 'Selecciona un rango de fechas válido.'; return; }
+        const requestId = ++latestRequest;
+        const contexto = { rango: { desde: from, hasta: to }, ventanaConsumo: { desde: fechaLocal(-12), hasta: fechaLocal(0) } };
+        let listas = 0;
+        const avance = () => { if (requestId === latestRequest) $('status').textContent = 'Cargando datos de SAP… ' + listas + ' de ' + fuentes.length; };
+        avance();
+        $('refresh').disabled = true;
+
+        const resultados = await Promise.all(fuentes.map(async f => {
+            try { return { f, rows: await fetchJson(f.accion, f.rango ? { from, to } : {}) }; }
+            catch (err) { console.error(f.accion, err); return { f, rows: null, error: err.message }; }
+            finally { listas++; avance(); }
+        }));
+        // Una respuesta vieja no debe reemplazar a la de un rango elegido después.
+        if (requestId !== latestRequest) return;
+
+        resultados.forEach(x => {
+            try { x.f.aplicar(x.rows, contexto); }
+            catch (err) { console.error(x.f.accion, err); x.error = x.error || 'No se pudo mostrar.'; }
+        });
+        StatusMPPlan.notificarBase();
+        const fallas = resultados.filter(x => x.error);
+        mostrarFallas(fallas);
+        $('status').textContent = (fallas.length ? 'Carga incompleta — ' : 'Datos cargados — ') + new Date().toLocaleTimeString('es-GT');
+        $('refresh').disabled = false;
+    }
+
+    // Con una consulta caída las sugerencias salen mal (sin órdenes de compra, por ejemplo,
+    // se pediría papel que ya viene en camino), así que el aviso se ve en todas las pestañas.
+    function mostrarFallas(fallas) {
+        const alerta = $('loadAlert');
+        alerta.hidden = !fallas.length;
+        if (!fallas.length) { alerta.textContent = ''; return; }
+        const motivos = [...new Set(fallas.map(x => x.error))].join(' ');
+        alerta.textContent = 'Faltan datos: ' + fallas.map(x => x.f.nombre).join(', ') + '. ' + motivos
+            + ' No uses las cantidades sugeridas hasta que carguen todos los datos.';
+    }
+
+    document.getElementById('asOfLine').textContent = 'Vista generada ' + new Date().toLocaleString('es-GT');
+
+    wireTabs();
+    wireThemeToggle();
+    wireCollapsibleCards();
+    $('refresh').addEventListener('click', load);
+
+    ComprasMPViz.init();
+    MPStockViz.init();
+    PTVasosViz.init();
+
+    // Cargas manuales + pantallas simplificadas
+    function leerHoja(file, cb) {
+        const rd = new FileReader();
+        rd.onload = (e) => { try { const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true }); cb(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: null, raw: true })); } catch (err) { alert('Error leyendo ' + file.name + ': ' + err.message); } };
+        rd.readAsArrayBuffer(file);
+    }
+    $('inputParametrosPT').addEventListener('change', (ev) => { if (ev.target.files[0]) MPStockViz.cargarParametrosArchivo(ev.target.files[0]); });
+    $('inputPronosticoPT').addEventListener('change', (ev) => { if (ev.target.files[0]) MPStockViz.cargarPronosticoArchivo(ev.target.files[0]); });
+    $('inputPedidosPT').addEventListener('change', (ev) => { if (ev.target.files[0]) leerHoja(ev.target.files[0], r => StatusMPPlan.setPedidosRows(r)); });
+    $('inputOpAbiertaPT').addEventListener('change', (ev) => { if (ev.target.files[0]) leerHoja(ev.target.files[0], r => StatusMPPlan.setProdAbiertaRows(r)); });
+    $('legacyBlock').appendChild(document.querySelector('footer'));
+    StatusMPPlan.mount($('planRoot'), { dataEl: $('dataBlock'), legacyEl: $('legacyBlock') });
+
+    initDates();
+    load();
+</script>
+</body>
+</html>

@@ -613,6 +613,7 @@
     <Content Include="Content\backlog-viz.css" />
     <Content Include="Content\otif-viz.css" />
     <Content Include="Content\produccion-v2-shared.css" />
+    <Content Include="Content\statusmp-viz.css" />
     <Content Include="Content\ui-shell.css" />
     <Content Include="Content\navidad-splash\navidad-splash-loader.js" />
     <Content Include="Content\navidad-splash\navidad-splash.css" />
@@ -671,6 +672,15 @@
     <Content Include="App_Data\RutasFacturacion\rutas_documentos.sql" />
     <Content Include="App_Data\RutasFacturacion\rutas_motoristas.sql" />
     <Content Include="App_Data\RutasFacturacion\rutas_pendientes.sql" />
+    <Content Include="App_Data\StatusMP\consumo_cliente_pt.sql" />
+    <Content Include="App_Data\StatusMP\consumo_general_cadena.sql" />
+    <Content Include="App_Data\StatusMP\consumo_pt_vasos_papel.sql" />
+    <Content Include="App_Data\StatusMP\leadtime_realizado_mp.sql" />
+    <Content Include="App_Data\StatusMP\ordenes_compra_mp.sql" />
+    <Content Include="App_Data\StatusMP\pedidos_pendientes_pt.sql" />
+    <Content Include="App_Data\StatusMP\produccion_abierta_pt.sql" />
+    <Content Include="App_Data\StatusMP\stock_bobinas_papel.sql" />
+    <Content Include="App_Data\StatusMP\stock_pt_vasos_papel.sql" />
     <Content Include="dashboard.sql" />
     <Content Include="DeliveryModel.Context.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
@@ -707,6 +717,10 @@
     <Content Include="Scripts\clientes-crm-print.js" />
     <Content Include="Scripts\App\backlog-viz.js" />
     <Content Include="Scripts\App\otif-viz.js" />
+    <Content Include="Scripts\App\statusmp-compras-viz.js" />
+    <Content Include="Scripts\App\statusmp-mp-stock-viz.js" />
+    <Content Include="Scripts\App\statusmp-plan-viz.js" />
+    <Content Include="Scripts\App\statusmp-pt-viz.js" />
     <Content Include="Scripts\App\produccion-v2-shared.js" />
     <Content Include="Scripts\bootstrap.js" />
     <Content Include="Scripts\bootstrap.min.js" />
@@ -803,6 +817,7 @@
     <Content Include="Views\OTIF\Index.cshtml" />
     <Content Include="Views\ProduccionV2\Index.cshtml" />
     <Content Include="Views\RutasFacturacion\Index.cshtml" />
+    <Content Include="Views\StatusMP\Index.cshtml" />
     <Content Include="Web.config">
       <SubType>Designer</SubType>
     </Content>
@@ -900,6 +915,7 @@
     <Compile Include="App_Start\BorradorNcPermisoAttribute.cs" />
     <Compile Include="App_Start\CotizacionPermisoAttribute.cs" />
     <Compile Include="App_Start\PermisoAttribute.cs" />
+    <Compile Include="App_Start\StatusMPPermisoAttribute.cs" />
     <Compile Include="App_Start\RouteConfig.cs" />
     <Compile Include="App_Start\SeguridadAttribute.cs" />
     <Compile Include="App_Start\WebApiConfig.cs" />
@@ -911,6 +927,7 @@
     <Compile Include="Controllers\OTIFController.cs" />
     <Compile Include="Controllers\ProduccionV2Controller.cs" />
     <Compile Include="Controllers\RutasFacturacionController.cs" />
+    <Compile Include="Controllers\StatusMPController.cs" />
     <Compile Include="Controllers\Pedido_Tipo_K66Controller.cs" />
     <Compile Include="Controllers\Descuento_K66Controller.cs" />
     <Compile Include="Controllers\Pedido_K66Controller.cs" />

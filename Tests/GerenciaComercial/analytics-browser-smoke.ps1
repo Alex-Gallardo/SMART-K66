@@ -197,6 +197,9 @@ $smoke = @'
  const edges=[...document.querySelectorAll('#profileCustomersLow .gca-profile-rank')].map(r=>[r.querySelector('b').getBoundingClientRect().right,r.querySelector('.gca-rank-chip').getBoundingClientRect().right,r.getBoundingClientRect().height]);
  check(edges.every(e=>e.every((v,i)=>Math.abs(v-edges[0][i])<1)),'Importes y cambios alineados en filas iguales');
  check([...document.querySelectorAll('.gca-profile-rank :is(b,b+small)')].every(e=>e.scrollWidth<=e.clientWidth+1),'Importes completos en los rankings');
+ const box=e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.borderTopWidth,s.borderTopColor,s.borderRadius,s.boxShadow,s.padding].join('|');},sections=[...document.querySelectorAll('.gca-profile-section')];
+ check(sections.length===2&&sections.every(s=>{const t=document.getElementById(s.getAttribute('aria-labelledby')),a=s.getBoundingClientRect(),b=t.getBoundingClientRect();return box(s)===box(document.querySelector('.gca-profile-position'))&&s.contains(t)&&b.left>a.left+10&&b.top>a.top+10;}),'Clientes y Productos dentro de su caja, con el estilo de las demás');
+ check(sections.every(s=>{const c=getComputedStyle(s);return Math.abs(s.querySelector('.gca-profile-detail .gca-table-scroll').offsetWidth-(s.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight)))<=1;}),'Tablas de detalle con todo el ancho de la caja');
  const desktop=window.innerWidth>=1024&&window.layoutCase.zoom===100,middle=e=>{const r=e.getBoundingClientRect();return (r.top+r.bottom)/2;};
  check(!desktop||['client','product'].every(id=>['Filter','Clear','Export'].every(k=>Math.abs(middle(document.querySelector('#'+id+k))-middle(document.querySelector('#'+id+'Search')))<2)),'Filtros y Excel de cada detalle en una sola línea');
  const positionCard=document.querySelector('.gca-profile-position').getBoundingClientRect(),positionRow=document.querySelector('#profilePosition .gca-company-row:last-child').getBoundingClientRect();

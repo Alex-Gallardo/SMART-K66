@@ -1,5 +1,5 @@
 @{ Layout = "~/Views/Shared/_Layout.cshtml"; ViewBag.Title = "Gerencia Comercial · Analytics"; }
-@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=13")" rel="stylesheet" /> }
+@section styles { <link href="@Url.Content("~/Content/gerencia-comercial-analytics.css?v=14")" rel="stylesheet" /> }
 <div class="gca" id="k66-analytics" data-theme="all" data-panel="@Url.Action("AnalyticsPanel")" data-detail="@Url.Action("AnalyticsDetalle")" data-profile="@Url.Action("AnalyticsPerfil")" data-excel="@Url.Action("AnalyticsExcel")" data-families="@Url.Action("AnalyticsFamilias")" data-scope="@Url.Action("Alcance")">
 <div class="gca-app-shell">
     <div class="gca-navigation"><nav class="gca-section-nav" aria-label="Vistas comerciales"><button class="gca-nav-link active" type="button" data-view="dashboard" aria-current="page"><i class="icon-dashboard" aria-hidden="true"></i>Resumen</button><button class="gca-nav-link" type="button" data-view="agentes" aria-current="false"><i class="icon-group" aria-hidden="true"></i>Agentes</button><button class="gca-nav-link" type="button" data-view="clientes" aria-current="false"><i class="icon-user" aria-hidden="true"></i>Clientes</button><button class="gca-nav-link" type="button" data-view="productos" aria-current="false"><i class="icon-th-large" aria-hidden="true"></i>Productos</button></nav><a class="gca-operations-link" href="@Url.Action("Operaciones")"><i class="icon-folder-open" aria-hidden="true"></i> Consultas y reportes</a></div>
@@ -157,7 +157,7 @@
               <div id="profilePosition"></div>
             </article>
           </div>
-          <section class="gca-profile-section" aria-labelledby="profileCustomersTitle">
+          <section class="gca-glass gca-panel gca-profile-section" aria-labelledby="profileCustomersTitle">
             <h2 id="profileCustomersTitle">Clientes</h2>
             <div class="gca-rank-grid">
               <article class="gca-glass gca-rank-card gca-rank-high">
@@ -175,10 +175,10 @@
                 <div id="profileCustomersLow"></div>
               </article>
             </div>
-            <article class="gca-glass gca-panel gca-profile-detail">
+            <article class="gca-profile-detail">
               <div class="gca-detail-bar">
                 <div class="gca-detail-bar-title">
-                  <h2>Detalle de clientes del agente</h2>
+                  <h3>Detalle de clientes del agente</h3>
                   <p>Con ventas de este agente en cualquiera de los dos años.</p>
                 </div>
                 <div class="gca-profile-filters">
@@ -197,7 +197,7 @@
               </div>
             </article>
           </section>
-          <section class="gca-profile-section" aria-labelledby="profileProductsTitle">
+          <section class="gca-glass gca-panel gca-profile-section" aria-labelledby="profileProductsTitle">
             <h2 id="profileProductsTitle">Productos</h2>
             <div class="gca-rank-grid">
               <article class="gca-glass gca-rank-card gca-rank-high">
@@ -215,10 +215,10 @@
                 <div id="profileProductsLow"></div>
               </article>
             </div>
-            <article class="gca-glass gca-panel gca-profile-detail">
+            <article class="gca-profile-detail">
               <div class="gca-detail-bar">
                 <div class="gca-detail-bar-title">
-                  <h2>Detalle de productos del agente</h2>
+                  <h3>Detalle de productos del agente</h3>
                   <p>Con movimientos en cualquiera de los dos años.</p>
                 </div>
                 <div class="gca-profile-filters">

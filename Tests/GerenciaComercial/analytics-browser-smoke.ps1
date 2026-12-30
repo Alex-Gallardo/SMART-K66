@@ -9,18 +9,23 @@ $markup = $view.Substring($view.IndexOf('<div class="gca"'))
 $markup = $markup.Substring(0, $markup.IndexOf('@section scripts'))
 $markup = [regex]::Replace($markup, '@Url.Action\("(\w+)"\)', '/$1')
 $css = ([uri](Join-Path $project 'DiamDev.Give.UI\Content\gerencia-comercial-analytics.css')).AbsoluteUri
+$esperaCss = ([uri](Join-Path $project 'DiamDev.Give.UI\Content\gerencia-comercial-espera.css')).AbsoluteUri
+$esperaSource = Get-Content -LiteralPath (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-espera.js') -Raw -Encoding UTF8
 $appSource = Get-Content -LiteralPath (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-analytics.js') -Raw -Encoding UTF8
 $mock = @'
 <script>
-window.calls=[];
+window.calls=[];window.excelCalls=[];window.downloads=[];
+HTMLAnchorElement.prototype.click=function(){window.downloads.push(this.download);};
 window.addEventListener('error',e=>document.body.dataset.jsError=e.message);
 window.addEventListener('unhandledrejection',e=>document.body.dataset.jsError=String(e.reason));
 const agents=[{company:'FAES',agent:'Nombre repetido',agentKey:'FAES|1',agentCode:'1',current:150000000.25,previous:100000000.50},{company:'BOLIK',agent:'Nombre repetido',agentKey:'BOLIK|2',agentCode:'2',current:40000000,previous:80000000}];
 const product={company:'FAES',agent:'Nombre repetido',agentKey:'FAES|1',code:'P1',name:'Producto <seguro>',unit:'CAJA',current:150000000.25,previous:100000000.50,qtyCurrent:3,qtyPrevious:2,participation:100,diff:50,growth:50,total:51};
 window.fetch=async function(address){
- const u=new URL(address,'http://local');window.calls.push(u);
+ const u=new URL(address,'http://local'),isExcel=u.pathname.includes('Excel');(isExcel?window.excelCalls:window.calls).push(u);
+ if(window.holdNext){window.holdNext=false;await new Promise(resolve=>window.releaseNext=resolve);}
  const counts=[{clients:11,products:13}],trend=[{company:'FAES',month:1,current:150000000.25,previous:100000000.50}];
  if(window.failNext){window.failNext=false;return {ok:false,redirected:false,json:async()=>({error:'Error de prueba'})};}
+ if(isExcel)return {ok:true,redirected:false,headers:{get:()=>'attachment; filename=K66-Analytics-prueba.xlsx'},blob:async()=>new Blob(['x'])};
  let data;
  if(window.emptyNext&&u.pathname.includes('Detalle')){window.emptyNext=false;return {ok:true,redirected:false,json:async()=>({rows:[],total:0})};}
  if(u.pathname.includes('Alcance')){
@@ -125,7 +130,47 @@ $smoke = @'
  const overviewTable=document.querySelector('#overviewTable');
  check(window.innerWidth<1024||overviewTable.scrollWidth<=overviewTable.parentElement.clientWidth+1,'Venta general por empresa y tipo cabe completa en escritorio');
  check([...document.querySelectorAll('#overviewTable td.positive')].every(c=>getComputedStyle(c).color==='rgb(22, 114, 71)')&&getComputedStyle(document.querySelector('#overviewTable td.negative')).color==='rgb(184, 62, 73)'&&document.querySelector('.gca-total-row td.positive'),'Diferencias en verde o rojo, incluido el total');
- check(document.querySelector('#periodLabel').textContent.startsWith('Comparando con ')&&document.querySelector('#periodLabel').textContent.includes('Actualizado: Prueba local'),'Período comparado y hora de actualización visibles');
+ check(document.querySelector('.gca-page-footer #updatedAt').textContent==='Actualizado: Prueba local'&&/sin IVA.*notas de crédito.*dólares.*CL0149/.test(document.querySelector('.gca-page-footer').textContent),'Hora de actualización y criterios en el pie');
+ const bar=document.querySelector('.gca-toolbar').getBoundingClientRect(),[from,to,applyBox,printBox]=['#startDate','#endDate','#applyBtn','#printBtn'].map(s=>document.querySelector(s).getBoundingClientRect()),room=document.querySelector('.gca').clientWidth;
+ check(document.querySelectorAll('.gca-toolbar > *').length===4,'La barra solo contiene las fechas y los dos botones');
+ check(room<=740||[from,to,applyBox,printBox].every(r=>Math.abs(r.top+r.height/2-bar.top-bar.height/2)<2),'Fechas y botones en una sola línea');
+ check(room<900||(from.width+to.width)/bar.width>=.55,'Las fechas ocupan al menos el 55% de la barra');
+ check(bar.right-printBox.right<24&&applyBox.right<printBox.left&&printBox.left-applyBox.right<24,'Botones juntos a la derecha');
+ const waiting=()=>!!document.querySelector('.gce-espera[open]'),pause=ms=>new Promise(r=>setTimeout(r,ms));
+ check(!document.querySelector('.gce-espera'),'Una respuesta rápida no muestra la ventana de carga');
+ if(window.layoutCase.compact||window.innerWidth<=390){
+   const applyBtn=document.querySelector('#applyBtn'),center=b=>{const r=b.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);};
+   window.holdNext=true;applyBtn.focus();applyBtn.click();await pause(100);check(!waiting(),'La ventana espera un momento antes de aparecer');
+   await pause(300);check(waiting(),'Aplicar filtros muestra la ventana de carga');
+   const modal=document.querySelector('.gce-espera'),box=modal.getBoundingClientRect();
+   check(modal.querySelector('strong').textContent==='Cargando…'&&modal.querySelector('p').textContent==='Consultando información de SAP'&&modal.querySelector('button').hidden,'Texto de la ventana de carga');
+   check(getComputedStyle(modal.querySelector('.gce-spinner')).animationName==='gce-gira','Spinner en movimiento');
+   check(Math.abs(box.left+box.width/2-document.documentElement.clientWidth/2)<2&&box.left>=0&&box.right<=window.innerWidth,'Ventana centrada y dentro de la pantalla');
+   check(center(document.querySelector('[data-view="clientes"]'))===modal,'La ventana bloquea la pantalla mientras consulta');
+   window.releaseNext();await pause(700);check(!waiting()&&document.activeElement===applyBtn,'La ventana se cierra y devuelve el foco');
+   window.holdNext=window.failNext=true;applyBtn.click();await pause(400);check(waiting(),'Ventana abierta antes del error');
+   const delays=[],timer=window.setTimeout;window.setTimeout=(f,ms,...rest)=>{delays.push(ms);return timer(f,ms===10000?60:ms,...rest);};
+   window.releaseNext();await pause(700);
+   check(!waiting()&&document.querySelector('#message').textContent==='Datos no disponibles. Error de prueba'&&!document.querySelector('#message').hidden&&!delays.includes(5000),'Un error cierra la ventana y su aviso queda fijo');
+   check(document.querySelector('#updatedAt').textContent==='','Sin datos no muestra hora de actualización');
+   const first=GerenciaComercialEspera.iniciar(),second=GerenciaComercialEspera.iniciar();await pause(350);
+   check(waiting(),'Una sola ventana para consultas simultáneas');first();first();await pause(600);check(waiting(),'Sigue abierta hasta la última consulta');second();await pause(300);check(!waiting(),'Se cierra con la última consulta');
+   window.holdNext=true;applyBtn.click();await pause(450);
+   check(waiting()&&modal.querySelector('p').textContent.includes('tardando')&&!modal.querySelector('button').hidden,'Una espera larga avisa y permite continuar');
+   modal.querySelector('button').click();check(!waiting(),'Continuar sin esperar cierra la ventana');
+   window.releaseNext();await wait();check(!waiting()&&document.querySelector('#message').hidden&&document.querySelector('#kpis').textContent.includes('190,000,000.25'),'La consulta descartada termina y muestra sus datos');
+   window.setTimeout=timer;
+   window.holdNext=true;document.querySelector('#exportBtn').click();await pause(400);check(waiting()&&modal.querySelector('p').textContent==='Preparando el archivo','Excel muestra la ventana de carga');
+   window.releaseNext();await pause(700);check(!waiting()&&window.downloads.at(-1)==='K66-Analytics-prueba.xlsx','Excel cierra la ventana al descargar, con el nombre del servidor');
+   const saved=window.downloads.length;window.failNext=true;document.querySelector('#exportBtn').click();await wait();
+   check(window.downloads.length===saved&&document.querySelector('#message').textContent==='Error de prueba'&&document.querySelector('#kpis').textContent.includes('190,000,000.25'),'Un error de Excel se avisa sin salir de la pantalla');
+   document.querySelector('[data-view="clientes"]').click();await wait();
+   const typed=document.querySelector('#searchInput');window.holdNext=true;typed.focus();typed.value='C';typed.dispatchEvent(new Event('input'));await pause(700);
+   check(!waiting()&&document.activeElement===typed&&getComputedStyle(document.querySelector('#detailTable .gce-linea'),'::before').animationName==='gce-gira','Al escribir, el spinner va en la tabla y el campo conserva el foco');
+   window.releaseNext();await wait();
+   window.holdNext=true;document.querySelector('#clearFilters').click();await pause(400);check(waiting(),'Limpiar filtros muestra la ventana de carga');window.releaseNext();await pause(700);check(!waiting(),'Ventana cerrada al limpiar');
+   document.querySelector('[data-view="dashboard"]').click();await wait();
+ }
  const nav=v=>{document.querySelector('[data-view="'+v+'"]').click();geometry();};
  nav('clientes');await wait();document.querySelector('#detailFilters').open=true;geometry();check(document.querySelector('#filterProduct').closest('label').hidden,'Filtros no aplicables ocultos');document.querySelector('#detailFilters').open=false;
  check(document.querySelector('#detailTable').textContent.includes('Producto <seguro>'),'Texto seguro en tabla');
@@ -152,7 +197,7 @@ $smoke = @'
  document.querySelector('#agentTable [data-sort="diff"]').click();check(agentTable()[1].includes('BAJA'),'Orden ascendente por diferencia');
  check(findAgent('faes / esc').length===1&&findAgent('sube')[0].includes('FAES')&&findAgent('80000000.00')[0].includes('BOLIK')&&findAgent('no existe')[0]==='No hay resultados para esta búsqueda.','Búsqueda por empresa, indicador, importe y sin resultados');
  check(findAgent('baja').length===1&&document.querySelector('#agentCount').textContent==='1 de 2 agentes','Conteo de la búsqueda');
- const excelUrl=document.querySelector('#k66-analytics').dataset.excel,excel=id=>{document.querySelector('#k66-analytics').dataset.excel='#excel';document.querySelector(id).click();document.querySelector('#k66-analytics').dataset.excel=excelUrl;return new URLSearchParams(location.hash.split('?')[1]);};
+ const excel=id=>{document.querySelector(id).click();return window.excelCalls.at(-1).searchParams;};
  let exported=excel('#exportBtn');check(exported.get('vista')==='agentes'&&exported.get('buscar')==='baja'&&exported.get('orden')==='diff'&&exported.get('descendente')==='false'&&exported.get('agente')==='','Excel de la lista conserva búsqueda y orden');
  document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('Búsqueda: baja'),'Impresión de la lista identifica la búsqueda');
  document.querySelector('#agentTable [data-agent="BOLIK|2"]').click();
@@ -312,7 +357,7 @@ $smoke = @'
  check(!document.querySelector('#currency,#coverage')&&window.calls.every(u=>!u.searchParams.has('moneda')&&!u.searchParams.has('origen')),'Sin filtros de moneda ni cobertura, como el original');
  const apply=document.querySelector('#applyBtn');
  window.emptyNext=true;nav('productos');await wait();check(document.querySelector('#detailTable').textContent.includes('No hay resultados'),'Estado vacío claro');check(document.querySelector('#nextPage').disabled,'Paginación vacía deshabilitada');
- window.failNext=true;apply.click();await wait();check(document.querySelector('#exportBtn').disabled,'Exportación deshabilitada si falla la consulta');check(document.querySelector('#periodLabel').textContent==='Datos no disponibles','Error persistente visible');
+ window.failNext=true;apply.click();await wait();check(document.querySelector('#exportBtn').disabled,'Exportación deshabilitada si falla la consulta');check(document.querySelector('#message').textContent.startsWith('Datos no disponibles')&&!document.querySelector('#message').hidden,'Error persistente visible');
  apply.click();await wait();
  check(document.querySelector('#message').hidden,'Aviso anterior se limpia al recuperar datos');
  nav('clientes');await wait();
@@ -347,6 +392,7 @@ $smoke = @'
  check(document.querySelector('#detailTable').textContent.includes('120.00'),'Resultado de cliente visible');
  document.querySelector('#printBtn').click();check(document.querySelector('#printContext').textContent.includes('Cliente: Cliente Alfa'),'Impresión identifica filtro de cliente');
  window.holdDetail=true;clientFilter.value='C1';clientFilter.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
+ check(!waiting(),'Filtrar por cliente al escribir no muestra la ventana de carga');
  check(document.querySelector('#exportBtn').disabled,'Consulta pendiente bloquea Excel');
  clientFilter.value='C2';clientFilter.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,550));
  window.releaseDetail();await wait();
@@ -383,7 +429,7 @@ $shell = @'
 $setup = @'
 <script>document.body.classList.toggle('navigation-small',!!window.layoutCase?.compact);if(window.layoutCase?.zoom===125)document.documentElement.style.zoom='1.25';</script>
 '@
-$html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+$links+'<link rel="stylesheet" href="'+$css+'"></head><body class="app-shell">'+$setup+$shell+$markup+'</div></main></div>'+$mock+'<script>'+$appSource+'</script>'+$smoke+'</body></html>'
+$html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+$links+'<link rel="stylesheet" href="'+$css+'"><link rel="stylesheet" href="'+$esperaCss+'"></head><body class="app-shell">'+$setup+$shell+$markup+'</div></main></div>'+$mock+'<script>'+$esperaSource+'</script><script>'+$appSource+'</script>'+$smoke+'</body></html>'
 $fixture = Join-Path $taskDir 'analytics.html'
 Set-Content -LiteralPath $fixture -Value $html -Encoding UTF8
 $node = Get-Command node -ErrorAction Stop

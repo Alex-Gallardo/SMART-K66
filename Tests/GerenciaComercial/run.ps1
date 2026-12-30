@@ -112,5 +112,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de análisis comercial fallaron.' 
 if ($LASTEXITCODE -ne 0) { throw 'JavaScript de avances contiene errores.' }
 & $node.Source (Join-Path $PSScriptRoot 'gerencia-comercial-avances-ui.test.js')
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas de avances fallaron.' }
+& $node.Source --check (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-espera.js')
+if ($LASTEXITCODE -ne 0) { throw 'JavaScript de la ventana de carga contiene errores.' }
 & $node.Source --check (Join-Path $project 'DiamDev.Give.UI\Scripts\App\gerencia-comercial-analytics.js')
 if ($LASTEXITCODE -ne 0) { throw 'JavaScript de Analytics contiene errores.' }

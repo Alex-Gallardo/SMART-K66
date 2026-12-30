@@ -36,14 +36,22 @@ async function fetchMock(url) {
     }
     return { ok: true, redirected: false, json: async () => ({ empresa: "FAES", moneda: "GTQ", ventas, unidades, actualizado: "2026-11-04 08:00", advertencia: null }) };
 }
+// Sustituto de la ventana de carga: cuenta las esperas abiertas y las mostradas.
+const waits = { open: 0, total: 0, downloads: [] };
+const espera = {
+    iniciar() { waits.open++; waits.total++; let done = false; return () => { if (!done) { done = true; waits.open--; } }; },
+    descartar() { waits.dismissed = (waits.dismissed || 0) + 1; },
+    async descargar(address, name) { waits.downloads.push([address, name]); }
+};
 const source = fs.readFileSync(path.join(__dirname, "../../DiamDev.Give.UI/Scripts/App/gerencia-comercial-avances.js"), "utf8");
-const pdfWindow = { location: {}, open(url) { this.printUrl = url; } };
+const pdfWindow = { location: {}, GerenciaComercialEspera: espera, open(url) { this.printUrl = url; } };
 vm.runInNewContext(source, { document, window: pdfWindow, fetch: fetchMock, URL, URLSearchParams, Date: FixedDate, Intl, Number, Object, Array, Math, String, isFinite });
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 (async () => {
     await tick();
     assert.equal(calls.length, 1, "Se consulta la comparación inicial de dos períodos");
     assert.equal(calls[0].searchParams.get("rangos").split("|").length, 2);
+    assert(waits.total === 1 && waits.open === 0, "La comparación muestra la ventana de carga y la cierra");
     assert.match(nodes["gc-advance-kpis"].textContent, /GTQ 300\.00/);
     assert.match(nodes["gc-advance-kpis"].textContent, /GTQ 310\.00/);
     assert.equal(nodes["gc-advance-kpis"].children.length, 2, "Los KPI deben separarse por ventas y variación");
@@ -66,8 +74,9 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     assert.match(nodes["gc-advance-units"].textContent, /Se mantienen separadas/);
     assert.equal(nodes["gc-advance-head"].children[0].children.length, 8, "Panorama por agente con tres columnas de período");
     nodes["gc-advance-pdf"].fire("click");
-    assert.match(pdfWindow.location.href, /\/PdfAvances\?/);
-    assert.equal(new URL(pdfWindow.location.href, "http://local").searchParams.get("rangos").split("|").length, 3, "El PDF utiliza todos los períodos elegidos");
+    assert.match(waits.downloads[0][0], /\/PdfAvances\?/);
+    assert.equal(pdfWindow.location.href, undefined, "Descargar el PDF no sale de la pantalla");
+    assert.equal(new URL(waits.downloads[0][0], "http://local").searchParams.get("rangos").split("|").length, 3, "El PDF utiliza todos los períodos elegidos");
     nodes["gc-advance-print"].fire("click");
     assert.equal(new URL(pdfWindow.printUrl, "http://local").searchParams.get("inline"), "true", "Imprimir abre el PDF en el visor");
     console.log("OK UI avances: períodos dinámicos, barras/líneas, KPIs, alertas y unidades.");

@@ -49,20 +49,15 @@
 .gca .gca-btn:hover { color: #144b7c; background: #f2f7fc; border-color: #98bbd7; }
 .gca .gca-btn-accent, .gca .gca-btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .gca .gca-btn-accent:hover, .gca .gca-btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
-.gca .gca-toolbar { margin-bottom: 16px; background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 3px 12px #16324f05; }
-.gca .gca-filter-main { display: grid; grid-template-columns: minmax(130px,1fr) minmax(130px,1fr) auto; align-items: end; gap: 12px; padding: 16px 18px; }
+.gca .gca-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 16px; margin-bottom: 16px; background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 3px 12px #16324f05; }
 .gca .gca-field, .gca .gca-advanced-filters label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: #41607d; font-size: 11px; font-weight: 700; margin: 0; }
 .gca :is(input,select) { width: 100%; min-width: 0; height: 39px; margin: 0; padding: 7px 10px; border: 1px solid #cbd8e5; border-radius: 6px; background: #fff; color: #183b5a; font-size: 13px; font-weight: 400; box-shadow: none; color-scheme: light; }
 .gca :is(input,select):focus { border-color: #4f95cc; box-shadow: 0 0 0 3px #2680bd15; }
 .gca input::placeholder { color: #8b9bad; opacity: 1; }
 .gca :is(input,select):disabled { background: #f3f6fa; color: #8495a6; }
-.gca .gca-filter-bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 9px; padding: 9px 18px; border-top: 1px solid #e9eef4; background: #fbfdff; border-radius: 0 0 9px 9px; }
-.gca #periodLabel { color: #6b8196; font-size: 11px; }
-.gca .gca-filter-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.gca .gca-criteria { position: relative; }
-.gca .gca-criteria summary { color: #42698d; font-size: 11px; padding: 7px 2px; }
-.gca .gca-criteria > div { position: absolute; z-index: 12; top: 100%; right: 0; padding: 16px; width: 300px; background: #fff; border: 1px solid #cddce9; border-radius: 8px; box-shadow: 0 8px 25px #16324f18; }
-.gca .gca-criteria p { margin-top: 9px; color: var(--muted); font-size: 11px; }
+.gca .gca-toolbar .gca-field { flex: 1 1 200px; flex-direction: row; align-items: center; gap: 8px; }
+.gca .gca-toolbar .gca-field input { flex: 1 1 0; }
+.gca #applyBtn { margin-left: auto; }
 .gca .gca-message { padding: 12px 15px; margin-bottom: 14px; background: #fff7e7; border: 1px solid #eed8ab; border-radius: 7px; color: #815a1e; font-size: 12px; }
 .gca .gca-view { display: none; min-width: 0; }
 .gca .gca-view.active { display: block; }
@@ -161,6 +156,7 @@
 .gca .gca-table-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 14px; color: #647e94; font-size: 11px; }
 .gca .gca-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; }
 .gca .gca-page-footer { color: #71869b; font-size: 11px; line-height: 1.6; padding: 16px 2px 0; }
+.gca #updatedAt:not(:empty)::after { content: " · "; }
 .gca .gca-agent-profile-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding: 14px 16px; margin-bottom: 12px; }
 .gca .gca-agent-profile-toolbar h2 { margin: 3px 0; font-size: 19px; }
 .gca .gca-agent-profile-toolbar p { color: var(--muted); font-size: 12px; }
@@ -224,7 +220,9 @@
     .gca .gca-profile-kpis .gca-kpi:nth-child(n+4) { grid-column: span 3; }
     .gca .gca-dash-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+@container gca (max-width: 740px) { .gca .gca-toolbar .gca-field { flex-basis: calc(50% - 6px); } }
 @container gca (max-width: 600px) {
+    .gca .gca-toolbar .gca-field { flex-basis: 100%; }
     .gca .gca-kpi-grid.gca-profile-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .gca .gca-profile-kpis .gca-kpi:nth-child(n) { grid-column: auto; }
     .gca .gca-profile-kpis .gca-kpi:last-child { grid-column: 1 / -1; }
@@ -250,9 +248,6 @@
     .gca .gca-nav-link { padding: 8px 10px; }
     .gca .gca-topbar, .gca .gca-top-actions { align-items: stretch; width: 100%; }
     .gca .gca-company-tabs { flex: 1; justify-content: space-around; }
-    .gca .gca-filter-main { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 14px; }
-    .gca .gca-filter-bottom { padding: 10px 14px; }
-    .gca .gca-criteria > div { right: auto; left: 0; width: min(300px,78vw); }
     .gca .gca-kpi-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
     .gca .gca-kpi { padding: 13px; }
     .gca .gca-kpi-head { gap: 6px; flex-wrap: wrap; }

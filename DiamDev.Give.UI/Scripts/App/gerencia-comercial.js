@@ -2,6 +2,7 @@
     "use strict";
     var root = document.getElementById("gc");
     if (!root) return;
+    var espera = window.GerenciaComercialEspera;
     var byId = function (id) { return document.getElementById(id); };
     var state = { type: "ventas", page: 1, size: 25, total: 0, listRequest: 0, summaryRequest: 0, trendCurrency: "GTQ", trendDay: null, trendData: null };
     var companies = ["BOLIK", "FAES", "GRACO"], accessAgents = [];
@@ -29,7 +30,12 @@
     }
     function url(kind, extra) { return root.getAttribute("data-" + kind) + "?" + params(extra).toString(); }
     function alertMessage(message, error) { var a = byId("gc-alert"); a.textContent = message || ""; a.hidden = !message; a.classList.toggle("is-error", !!error); }
-    async function json(urlValue) {
+    // silent: consultas al escribir en el buscador; la ventana de carga quitaría el foco del campo.
+    async function json(urlValue, silent) {
+        var terminar = silent ? function () { } : espera.iniciar();
+        try { return await leer(urlValue); } finally { terminar(); }
+    }
+    async function leer(urlValue) {
         var res = await fetch(urlValue, { credentials: "same-origin", headers: { "Accept": "application/json" }, cache: "no-store" });
         if (res.redirected && res.url.toLowerCase().indexOf("login") !== -1) { window.location.href = res.url; throw new Error("La sesión terminó. Inicia sesión de nuevo."); }
         var data;
@@ -232,12 +238,12 @@
         byId("gc-cliente-wrap").hidden = !(docs || state.type === "clientes" || orderSql);
         byId("gc-agente").value = ""; byId("gc-cliente").value = "";
     }
-    async function loadTable() {
+    async function loadTable(silent) {
         if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         if (root.querySelector('[data-type="' + state.type + '"][data-unavailable]')) return;
         var request = ++state.listRequest, body = byId("gc-rows"); body.replaceChildren();
-        var tr = create("tr"), td = create("td", "gc-empty", "Cargando registros…"); td.colSpan = 11; tr.appendChild(td); body.appendChild(tr);
-        try { var data = await json(url("listar", { tipo: state.type, buscar: byId("gc-search").value.trim(), pagina: state.page, tamano: state.size })); if (request === state.listRequest) renderTable(data); }
+        var tr = create("tr"), td = create("td", "gc-empty gce-linea", "Cargando registros…"); td.colSpan = 11; tr.appendChild(td); body.appendChild(tr);
+        try { var data = await json(url("listar", { tipo: state.type, buscar: byId("gc-search").value.trim(), pagina: state.page, tamano: state.size }), silent); if (request === state.listRequest) renderTable(data); }
         catch (err) { if (request === state.listRequest) { state.total = 0; body.replaceChildren(); var row = create("tr"), cell = create("td", "gc-empty", err.message); cell.colSpan = 11; row.appendChild(cell); body.appendChild(row); alertMessage(err.message, true); } }
     }
 
@@ -275,7 +281,7 @@
         var modal = byId("gc-modal"), body = byId("gc-modal-body"); modal.hidden = false; document.body.style.overflow = "hidden";
         byId("gc-modal-subtitle").textContent = row.Empresa + " · " + row.Fuente;
         byId("gc-modal-title").textContent = state.type === "ventas" ? text(row.Tipo) : text(row.Nombre) + " · " + text(row.Codigo);
-        body.replaceChildren(create("p", "gc-empty", "Cargando detalle…")); modal.querySelector(".gc-modal-close").focus();
+        body.replaceChildren(create("p", "gc-empty gce-linea", "Cargando detalle…")); modal.querySelector(".gc-modal-close").focus();
         try {
             var detailType = state.type;
             var data = await json(url("detalle", { tipo: detailType, empresa: row.Empresa, codigo: row.Codigo, documento: String(row.Tipo || "").indexOf("Nota de crédito") === 0 ? "nota" : "factura" }));
@@ -302,6 +308,7 @@
         if (root.getAttribute("data-access-state") && root.getAttribute("data-access-state") !== "ready") return;
         if (root.querySelector('[data-type="' + state.type + '"][data-unavailable]')) return;
         var button = byId("gc-export"); button.disabled = true; button.textContent = "Preparando Excel…";
+        var terminar = espera.iniciar("Preparando el archivo");
         try {
             var response = await fetch(url("exportar", { tipo: state.type, buscar: byId("gc-search").value.trim() }), { credentials: "same-origin", cache: "no-store" });
             if (!response.ok) throw new Error((await response.text()).replace(/<[^>]+>/g, " ").trim().slice(0, 200) || "No se pudo exportar.");
@@ -309,7 +316,7 @@
             link.href = objectUrl; link.download = "gerencia-comercial-" + state.type + "-" + dateInput(new Date()).replace(/-/g, "") + ".xlsx";
             document.body.appendChild(link); link.click(); link.remove(); setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
         } catch (err) { alertMessage(err.message, true); }
-        finally { button.disabled = false; button.innerHTML = '<i class="fa fa-file-excel-o" aria-hidden="true"></i> Exportar Excel'; }
+        finally { terminar(); button.disabled = false; button.innerHTML = '<i class="fa fa-file-excel-o" aria-hidden="true"></i> Exportar Excel'; }
     }
 
     root.querySelectorAll("[data-trend-currency]").forEach(function (button) { button.addEventListener("click", function () { if (!button.disabled && state.trendData) { state.trendCurrency = button.getAttribute("data-trend-currency"); state.trendDay = null; renderTrend(state.trendData); } }); });
@@ -327,7 +334,7 @@
     }); });
     byId("gc-advanced-apply").addEventListener("click", function () { state.page = 1; loadTable(); });
     byId("gc-advanced-clear").addEventListener("click", function () { byId("gc-estado").value = ""; byId("gc-agente").value = ""; byId("gc-cliente").value = ""; state.page = 1; loadTable(); });
-    var searchTimer; byId("gc-search").addEventListener("input", function () { clearTimeout(searchTimer); searchTimer = setTimeout(function () { state.page = 1; loadTable(); }, 350); });
+    var searchTimer; byId("gc-search").addEventListener("input", function () { clearTimeout(searchTimer); searchTimer = setTimeout(function () { state.page = 1; loadTable(true); }, 350); });
     byId("gc-size").addEventListener("change", function () { state.size = Number(this.value); state.page = 1; loadTable(); });
     byId("gc-prev").addEventListener("click", function () { if (state.page > 1) { state.page--; loadTable(); } });
     byId("gc-next").addEventListener("click", function () { if (state.page * state.size < state.total) { state.page++; loadTable(); } });

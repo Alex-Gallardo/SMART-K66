@@ -37,17 +37,31 @@ async function fetchMock(url) {
     const filas = dimension === "agentes" ? agents : [other];
     return { ok: true, redirected: false, json: async () => ({ filas, total: filas.length, anteriorDesde: "2025-10-01", anteriorHasta: "2025-10-24" }) };
 }
+// Sustituto de la ventana de carga: cuenta las esperas abiertas y las mostradas.
+const waits = { open: 0, total: 0, downloads: [] };
+const espera = {
+    iniciar() { waits.open++; waits.total++; let done = false; return () => { if (!done) { done = true; waits.open--; } }; },
+    descartar() { waits.dismissed = (waits.dismissed || 0) + 1; },
+    async descargar(address, name) { waits.downloads.push([address, name]); }
+};
 const source = fs.readFileSync(path.join(__dirname, "../../DiamDev.Give.UI/Scripts/App/gerencia-comercial-analisis.js"), "utf8");
-vm.runInNewContext(source, { document, window: { print() { prints++; }, location: {} }, fetch: fetchMock, URL, URLSearchParams, Intl, Date, Event: class { constructor(type) { this.type = type; } }, setTimeout, clearTimeout });
+vm.runInNewContext(source, { document, window: { print() { prints++; }, location: {}, GerenciaComercialEspera: espera }, fetch: fetchMock, URL, URLSearchParams, Intl, Date, Event: class { constructor(type) { this.type = type; } }, setTimeout, clearTimeout });
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 (async () => {
     await tick();
     assert.equal(nodes["gc-analysis-rows"].children.length, 2, "Deben verse ambos agentes");
+    assert(waits.total === 1 && waits.open === 0, "La consulta inicial muestra la ventana de carga y la cierra");
+    const queried = calls.length;
+    nodes["gc-analysis-search"].fire("input"); await new Promise(resolve => setTimeout(resolve, 400));
+    assert(calls.length === queried + 1 && waits.total === 1, "Escribir en el buscador consulta sin mostrar la ventana de carga");
+    nodes["gc-refresh"].fire("click", { type: "click" }); await tick();
+    assert.equal(waits.total, 2, "Actualizar muestra la ventana de carga");
     assert.match(nodes["gc-fronts"].textContent, /Sala de Ventas/);
     nodes["gc-analysis-front"].value = "Gerencia"; nodes["gc-analysis-front"].fire("change");
     assert.equal(nodes["gc-analysis-rows"].children.length, 1, "El frente filtra el listado individual");
     nodes["gc-report-percent"].fire("click"); await tick();
     assert.equal(prints, 1, "El informe debe abrir impresión/PDF");
+    assert(waits.dismissed === 1 && waits.open === 0, "La ventana de carga se cierra antes de imprimir");
     assert.match(nodes["gc-report"].textContent, /Versión porcentual/);
     assert.match(nodes["gc-report"].textContent, /66[.,]7%/);
     assert.doesNotMatch(nodes["gc-report"].textContent, /GTQ\s*[\d,.]+/, "La versión porcentual no debe publicar importes");
